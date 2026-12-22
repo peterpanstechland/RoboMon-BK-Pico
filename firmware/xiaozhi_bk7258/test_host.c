@@ -1,0 +1,83 @@
+/* Compile with the same cJSON.c as the target. Simulate ADC frames and WS traffic. */
+#define XZ_TEST
+#include <assert.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+#include "duplex.h"
+typedef int transport,beken_queue_t,OpusEncoder,OpusDecoder;
+static int live,muted,frames,decoded,voice,seq,order,packets;
+static unsigned energy;
+static int send_frame(const char *p,int n,int binary)
+{
+    if (binary) { assert(order==2 && n==1); packets++; }
+    else if (strstr(p,"abort")) { assert(muted && !order); order++; }
+    else if (strstr(p,"start")) { assert(order==1); order++; }
+    else { assert(strstr(p,"stop")); order++; }
+    return 0;
+}
+#define pc_ms(ms) ((void)0)
+#define pc_log puts
+#define pc_now() (frames*20u)
+#define opus_encoder_ctl(...) ((void)0)
+#define opus_decoder_ctl(...) ((void)0)
+static int opus_encode(int *e,int16_t *samples,int n,unsigned char *p,int cap)
+{
+    assert(n==960);
+    if (!seq) assert(samples[0]==frames-8);
+    seq++;
+    return 1;
+}
+static int opus_decode(int *d,unsigned char *buf,int len,int16_t *out,int cap,int fec)
+{ decoded++; return 960; }
+int duplex_begin(void) { live=1; return 0; }
+void duplex_end(void) { live=0; }
+void mute_now(void) { muted=1; }
+int render_tick(const int16_t *p) { muted=0; return 0; }
+int capture_tick(int16_t *p,unsigned *l)
+{ assert(live); *l=energy; p[0]=++frames; return voice; }
+#include "voice.c"
+static void text_msg(char *s)
+{
+    Packet p={.type=1};
+    strcpy(p.data,s);
+    assert(!receive(&p));
+}
+static void play(int count)
+{
+    Packet audio={.type=2,.len=1};
+    for (int i=0;i<count;i++) {
+        if (pos==total) assert(!receive(&audio));
+        assert(!tick());
+    }
+}
+int main(void)
+{
+    text_msg("{\"type\":\"hello\",\"session_id\":\"s1\"}");
+    text_msg("{\"type\":\"stt\",\"text\":\"你好小智\"}");
+    assert(!strcmp(test_caption,"你好小智"));
+    text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
+    text_msg("{\"type\":\"tts\",\"state\":\"sentence_start\",\"text\":\"你好\"}");
+    assert(!strcmp(test_caption,"你好"));
+    voice=1; energy=900; play(8);
+    energy=20; play(10);
+    energy=900; play(3);
+    voice=0; play(1);
+    assert(speaking && !order);
+    voice=1; play(4);
+    assert(listening && !speaking && live && muted && order==2 && packets==3);
+    assert(!*test_caption);
+    int last=decoded;
+    Packet stale={.type=2,.len=1};
+    assert(!receive(&stale) && last==decoded);
+    text_msg("{\"type\":\"tts\",\"state\":\"stop\"}");
+    assert(listening && live);
+    voice=0;
+    for (int i=0;i<35;i++) assert(!tick());
+    assert(order==3 && !live && !listening);
+    text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
+    assert(live);
+    head=9; offline();
+    assert(!live && !sid[0] && tail==head && !speaking);
+    puts("PASS");
+}

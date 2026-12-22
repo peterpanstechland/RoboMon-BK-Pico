@@ -1,0 +1,12 @@
+﻿ID,Silk,Net,Side,Copper_mm,X_top_mm,Y_from_antenna_mm,X_viewed_from_side_mm,Paste
+TP1,G,GND,Bottom,0.85,9.75,55.02,11.25,No
+TP2,V,3V3,Bottom,0.85,9.75,53.5,11.25,No
+TP3,S,VSYS,Bottom,0.85,13.45,53.5,7.55,No
+TP4,R,RST,Bottom,0.85,11.55,55.02,9.45,No
+TP5,RX,UART0_RX,Bottom,0.85,6.85,50.8,14.15,No
+TP6,TX,UART0_TX,Bottom,0.85,7.95,51.95,13.05,No
+TP7,EN,AMP_EN,Bottom,0.85,7.6,15.3,13.4,No
+TP8,D,I2S_DOUT,Bottom,0.85,14.0,21.5,7.0,No
+TP9,L,I2S_LRCK,Bottom,0.85,7.95,23.7,13.05,No
+TP10,B,I2S_BCLK,Top,0.85,7.35,23.25,7.35,No
+TP11,M,MIC_OUT,Top,0.85,14.85,24.75,14.85,No

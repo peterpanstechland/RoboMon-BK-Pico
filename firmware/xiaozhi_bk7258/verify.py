@@ -1,0 +1,28 @@
+"""Build and run the voice state machine and LCD tests. No board or network required."""
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(__file__).resolve().parent
+parser = argparse.ArgumentParser()
+parser.add_argument('sdk', type=Path)
+parser.add_argument('--cc', default='gcc')
+args = parser.parse_args()
+sdk = args.sdk.resolve()
+work = root/'out/host'
+work.mkdir(parents=True, exist_ok=True)
+def run(*cmd):
+    subprocess.run(cmd, check=True, cwd=work)
+
+run(sys.executable, root/'build.py', sdk, work, work, 'stage')
+for name in ['common/bk_include.h', 'common/bk_typedef.h', 'os/mem.h']:
+    stub = work/'stubs'/name
+    stub.parent.mkdir(exist_ok=True, parents=True)
+    stub.write_text('#include <stdint.h>\n')
+j = sdk/'ap/components/json'
+run(args.cc, '-DCONFIG_CJSON_USE=1', '-I'+str(work/'stubs'), '-I'+str(j),
+    root/'test_host.c', j/'cJSON.c', '-o', work/'voice.exe')
+run(work/'voice.exe')
+run(args.cc, '-Os', '-I'+str(root/'out/picocalc/ap'), root/'test_panel.c', '-o', work/'panel.exe')
+run(work/'panel.exe')

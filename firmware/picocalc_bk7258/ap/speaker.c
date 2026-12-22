@@ -1,0 +1,175 @@
+/* The host callback only queues SBC media. Audio clocks and decoding run
+ * in a dedicated task, independent of key polling and SPI rendering. */
+#include "board.h"
+#include <common/bk_include.h>
+#include <os/os.h>
+#include <components/bluetooth/bk_dm_bluetooth_types.h>
+#include <components/bluetooth/bk_dm_bt_types.h>
+#include <components/bluetooth/bk_dm_bt.h>
+#include <components/bluetooth/bk_dm_gap_bt.h>
+#include <components/bluetooth/bk_dm_a2dp.h>
+#include <driver/sbc.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+#include "sbc_packet.h"
+
+typedef struct { uint16_t len; uint8_t data[1024]; } media_t;
+static beken_queue_t queue;
+static _Atomic bool allowed,connected,streaming,running;
+static _Atomic unsigned packets,frames,loss,rate,init;
+static bk_bd_addr_t peer;
+static bk_bt_linkkey_storage_t bond;
+static bool bonded;
+static uint32_t opened;
+static sbcdecodercontext_t decoder;
+static void media(const uint8_t *buf,uint16_t len)
+{
+    if (!allowed || !streaming || !buf || !queue) return;
+    media_t msg;
+    if (len>sizeof msg.data || len<5) {loss++; return;}
+    msg.len=len;
+    memcpy(msg.data,buf,len);
+    if (rtos_push_to_queue(&queue,&msg,0)!=BK_OK) loss++;
+    else packets++;
+}
+static void decode(void *arg)
+{
+    (void)arg;
+    media_t msg;
+    unsigned active=0;
+    for (;;) {
+        bool got=rtos_pop_from_queue(&queue,&msg,40)==BK_OK;
+        unsigned current=rate;
+        if (active && (!streaming || !allowed || current!=active)) {
+            rm_stream_stop(); bk_sbc_decoder_deinit();
+            running=false; active=0;
+        }
+        if (!got || !streaming || !allowed || !current) continue;
+        if (!active) {
+            running=true;
+            if (bk_sbc_decoder_init(&decoder)!=BK_OK || rm_stream_start(current)) {
+                pc_log("A2DP / AUDIO INIT ERROR");
+                bk_sbc_decoder_deinit();
+                running=streaming=false;
+                continue;
+            }
+            active=current;
+            pc_log("A2DP / PCM TO I2S");
+        }
+        unsigned count=msg.data[0]&15;
+        if (!count || (msg.data[0]&0xf0)) {loss++;continue;}
+        unsigned off=1;
+        for (unsigned i=0;i<count && streaming && allowed;i++) {
+            unsigned len=rm_sbc_length(msg.data+off,msg.len-off,active);
+            if (!len) {loss++;break;}
+            int result=bk_sbc_decoder_frame_decode(&decoder,msg.data+off,len);
+            off+=len;
+            if (result<0 || !decoder.pcm_length || decoder.pcm_length>128 ||
+                !rm_stream_push((const int16_t *)decoder.pcm_sample,decoder.pcm_length,
+                                decoder.channel_number)) {loss++;continue;}
+            frames++;
+        }
+    }
+}
+static void a2dp(bk_a2dp_cb_event_t event,bk_a2dp_cb_param_t *p)
+{
+    if (!p) return;
+    switch(event) {
+    case BK_A2DP_PROF_STATE_EVT:
+        init=(p->a2dp_prof_stat.action || p->a2dp_prof_stat.status)?4:2;
+        break;
+    case BK_A2DP_CONNECTION_STATE_EVT:
+        if (p->conn_state.state==BK_A2DP_CONNECTION_STATE_CONNECTED) {
+            if (!allowed) {
+                bk_bt_a2dp_sink_disconnect(p->conn_state.remote_bda);
+                break;
+            }
+            memcpy(peer,p->conn_state.remote_bda,sizeof peer);
+            connected=true;
+            bk_bt_gap_set_visibility(BK_BT_NON_CONNECTABLE,BK_BT_NON_DISCOVERABLE);
+            pc_log("A2DP / CONNECTED");
+        } else if (p->conn_state.state==BK_A2DP_CONNECTION_STATE_DISCONNECTED) {
+            streaming=connected=allowed=false; rate=0;
+            bk_bt_gap_set_visibility(BK_BT_NON_CONNECTABLE,BK_BT_NON_DISCOVERABLE);
+            pc_log("A2DP / CLOSED");
+        }
+        break;
+    case BK_A2DP_AUDIO_CFG_EVT:
+        rate=p->audio_cfg.mcc.type==0?p->audio_cfg.mcc.cie.sbc_codec.sample_rate:0;
+        break;
+    case BK_A2DP_AUDIO_STATE_EVT:
+        streaming=allowed && p->audio_state.state==BK_A2DP_AUDIO_STATE_STARTED;
+        break;
+    default: break;
+    }
+}
+static void classic(bk_gap_bt_cb_event_t event,bk_bt_gap_cb_param_t *p)
+{
+    if (!p) return;
+    if (event==BK_BT_GAP_LINK_KEY_REQ_EVT) {
+        bk_bt_linkkey_storage_t key={0};
+        memcpy(key.addr,p->link_key_req.bda,6);
+        bool match=allowed && bonded && !memcmp(key.addr,bond.addr,6);
+        bk_bt_gap_linkkey_reply(match,match?&bond:&key);
+    } else if (event==BK_BT_GAP_LINK_KEY_NOTIF_EVT && allowed) {
+        memcpy(bond.addr,p->link_key_notif.bda,6);
+        memcpy(bond.link_key,p->link_key_notif.link_key,sizeof bond.link_key);
+        bonded=true;
+    } else if (event==BK_BT_GAP_CFM_REQ_EVT) {
+        bk_bt_gap_ssp_confirm_reply(p->cfm_req.bda,allowed && !connected);
+    }
+}
+void rm_speaker_init(void)
+{
+    static beken_thread_t thread;
+    static uint8_t name[]="RoboMon Audio";
+    init=1;
+    if (rtos_init_queue(&queue,"rm_media",sizeof(media_t),10)!=BK_OK ||
+        rtos_create_thread(&thread,BEKEN_DEFAULT_WORKER_PRIORITY,"rm_decode",decode,6144,NULL)!=BK_OK ||
+        bk_bt_gap_register_callback(classic) || bk_bt_gap_set_device_class(COD_SOUNDBAR) ||
+        bk_bt_gap_set_local_name(name,sizeof name-1) ||
+        bk_bt_gap_set_visibility(BK_BT_NON_CONNECTABLE,BK_BT_NON_DISCOVERABLE) ||
+        bk_bt_a2dp_register_callback(a2dp) || bk_bt_a2dp_sink_init(0)) {
+        init=4;
+        pc_log("A2DP / INIT ERROR");
+    }
+}
+void rm_speaker_poll(void)
+{
+    if (init==2) {
+        init=bk_bt_a2dp_sink_register_data_callback(media)?4:3;
+        pc_log(init==3?"A2DP / READY":"A2DP / CALLBACK ERROR");
+    }
+    if (allowed && !connected && pc_now()-opened>=120000) rm_speaker_toggle();
+}
+unsigned rm_speaker_state(void)
+{
+    if (init==4) return 4;
+    return running?3:connected?2:allowed?1:0;
+}
+int rm_speaker_toggle(void)
+{
+    if (init!=3) return PC_IO;
+    if (allowed || connected) {
+        allowed=streaming=false;
+        int e=bk_bt_gap_set_visibility(BK_BT_NON_CONNECTABLE,BK_BT_NON_DISCOVERABLE);
+        if (connected && bk_bt_a2dp_sink_disconnect(peer)) e=PC_IO;
+        return e;
+    }
+    if (running) return PC_INVALID;
+    opened=pc_now(); allowed=true;
+    if (bk_bt_gap_set_visibility(BK_BT_CONNECTABLE,BK_BT_DISCOVERABLE)) {
+        allowed=false;
+        return PC_IO;
+    }
+    pc_log("A2DP / PAIR RoboMon Audio / 120S");
+    return 0;
+}
+void rm_speaker_stats(void)
+{
+    char text[112];
+    snprintf(text,sizeof text,"A2DP / INIT %u MODE %u / %u HZ / PACKETS %u FRAMES %u DROPS %u PEAK %u",
+        (unsigned)init,rm_speaker_state(),(unsigned)rate,(unsigned)packets,(unsigned)frames,(unsigned)loss,rm_peak());
+    pc_log(text);
+}

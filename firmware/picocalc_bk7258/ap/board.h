@@ -1,0 +1,40 @@
+#pragma once
+#include "picocalc.h"
+#include "bk_battery.h"
+enum { RM_LED=37, RM_AMP=29, RM_BCLK=6, RM_LRCK=7, RM_DOUT=9 };
+enum { RM_WIFI_OFF, RM_WIFI_JOIN, RM_WIFI_UP, RM_WIFI_FAIL };
+int rm_pin_setup(void);
+int rm_fg_read(uint8_t addr,uint8_t reg,uint8_t *buf,uint8_t count);
+int rm_fg_write(uint8_t addr,uint8_t reg,uint8_t value);
+unsigned rm_pin_read(unsigned pin);
+void rm_init(void);
+void rm_poll(void);
+void rm_test(char op,char *buf,size_t n);
+void rm_summary(char *text,size_t size);
+void rm_power(char *text,size_t size);
+void rm_led(bool on);
+void rm_status_packet(uint8_t packet[12]);
+int rm_mic(unsigned peaks[2]);
+int rm_tone(void);
+int rm_stream_start(unsigned rate);
+unsigned rm_stream_push(const int16_t *samples,unsigned count,unsigned channels);
+void rm_stream_stop(void);
+void rm_volume(unsigned percent);
+unsigned rm_peak(void);
+void rm_radio_init(void);
+void rm_radio_poll(void);
+int rm_scan(void);
+int rm_join(const char *ssid,const char *key);
+int rm_leave(void);
+unsigned rm_wifi_state(void);
+int rm_ap_count(void);
+const char *rm_ap_name(unsigned index);
+void rm_ble_init(void);
+int rm_ble_toggle(void);
+void rm_ble_poll(void);
+unsigned rm_ble_state(void);
+void rm_speaker_init(void);
+int rm_speaker_toggle(void);
+void rm_speaker_poll(void);
+unsigned rm_speaker_state(void);
+void rm_speaker_stats(void);
