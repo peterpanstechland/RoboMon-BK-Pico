@@ -1,0 +1,17 @@
+PASS E1M1 LCD: music + effects 20.54 FPS, muted 20.59 FPS
+PASS J9: 11063.7 source samples/s over 66.306 board seconds, GAP 0, sound restored
+
+PASS complete WAD expansion
+MUS E1M1 active 80629
+MUS E1M2 active 86163
+MUS E1M3 active 73774
+MUS E1M4 active 84552
+MUS E1M5 active 49515
+MUS E1M6 active 101260
+MUS E1M7 active 88703
+MUS E1M8 active 89097
+MUS E1M9 active 83584
+PASS 9 music tracks, pistol and mute
+PASS J9 110250 source samples to 480000 frames + mute
+PASS 1342 sound events
+PASS DEMO1 twice + E1M1 input

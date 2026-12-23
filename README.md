@@ -22,6 +22,8 @@ LCD1 主机渲染预览，数值与字幕为样例。首件已确认屏幕、按
 
 ## 源码和数据 · Source and data
 
+- [DOOM R3.3 · PicoCalc 移植源码与复测步骤](firmware/doom_bk7258/) · [实测摘要](firmware/doom_bk7258/bench.txt) · 自备引擎和游戏数据
+
 - [板级驱动及自检](firmware/picocalc_bk7258/ap) · [小智客户端](firmware/xiaozhi_bk7258)
 - [排针](hardware/Pinout.csv) · [探针坐标](hardware/TestPoints.csv) · [模组焊盘](firmware/picocalc_bk7258/Module.csv)
 - [本机测试](firmware/picocalc_bk7258/verify.py) · [小智测试](firmware/xiaozhi_bk7258/verify.py)
@@ -36,7 +38,7 @@ python -X utf8 firmware/picocalc_bk7258/verify.py
 
 ## Scope and license
 
-Hardware bring-up on one engineering sample. Power the board from a single source and leave J11 empty during first tests. Use the [build guide](wiki/en/build.md) for SDK setup and verification limits. No games, firmware images, vendor SDK or private CAD projects are bundled.
+Hardware bring-up on one engineering sample. Power the board from a single source and leave J11 empty during first tests. Use the [build guide](wiki/en/build.md) for SDK setup and verification limits. The DOOM port is source-only. No third-party engine, game data, firmware images, vendor SDK or private CAD projects are bundled.
 
 自研板级驱动、小智客户端与配套软件文档采用 [MIT](LICENSE)。硬件设计和第三方依赖沿用各自许可。
 
