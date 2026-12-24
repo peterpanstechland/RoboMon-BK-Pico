@@ -6,10 +6,17 @@
 typedef struct { char text[384]; } Subtitle;
 static beken_queue_t captions;
 static beken_thread_t screen_task;
-static _Atomic int ui_mode=UI_BOOT,ui_volume=8,ui_cancel,ui_wifi;
+static _Atomic int ui_mode=UI_BOOT,ui_volume=25,ui_cancel,ui_wifi;
 static _Atomic unsigned ui_level,frame_count,ui_keys,ui_errors,ui_bios,ui_light;
-static _Atomic int ui_battery=-1;
+static _Atomic int ui_battery=-1,ui_pin;
 static unsigned waiting_at,error_at;
+static int set_on,set_row,link_rev;
+static char link_name[8]="WS";
+static void ui_transport(const char *name)
+{
+    snprintf(link_name,sizeof link_name,"%s",name&&name[0]?name:"WS");
+    link_rev++;
+}
 static uint8_t panel_dma[960*8] __attribute__((aligned(32)));
 
 static void ui_text(const char *line)
@@ -80,16 +87,42 @@ static int ui_refresh(uint16_t *next,uint16_t *last,int full)
     if(sent)frame_count++;
     return 0;
 }
-static void ui_command(const char *name)
+static void ui_submit(const char *op,const char *param,const char *key)
 {
     Command c={0};
-    snprintf(c.op,sizeof c.op,"%s",name);
+    snprintf(c.op,sizeof c.op,"%s",op);
+    if(param)snprintf(c.param,sizeof c.param,"%s",param);
+    if(key)snprintf(c.key,sizeof c.key,"%s",key);
     if(rtos_push_to_queue(&commands,&c,0))pc_log("LCD KEY BUSY");
+    volatile char *p=c.key;
+    for(unsigned i=0;i<sizeof c.key;i++)p[i]=0;
 }
+static void ui_command(const char *name){ui_submit(name,NULL,NULL);}
 static void ui_press(unsigned key)
 {
     int m=ui_mode;
     ui_keys++;
+    if(set_on){
+        if(key==0x84 || key==0x81 || key==0xb1){set_on=0;return;}
+        if(key==0x83){set_row^=1;return;}
+        if(key=='v' || key=='V' || key=='b' || key=='B'){
+            int up=key=='b' || key=='B';
+            if(!set_row)ui_command(up?"up":"down");
+            else{
+                int mode=(barge_get()+(up?1:2))%3;
+                char s[2]={(char)('0'+mode),0};
+                ui_submit("barge",s,NULL);
+            }
+        }
+        return;
+    }
+    if(key==0x84 && (m==UI_READY || m==UI_OFF || m==UI_WIFI || m==UI_ERROR)){
+        set_on=1;set_row=0;return;
+    }
+    if(key==0x89 && m!=UI_REC && m!=UI_PLAY && m!=UI_LISTEN && m!=UI_SPEAK && m!=UI_WAIT){
+        ui_command("config");
+        return;
+    }
     if(key==0xb5 || key==0xb6){
         int level=(int)ui_light+(key==0xb5?16:-16);
         uint8_t actual=0;
@@ -131,7 +164,7 @@ static void display_worker(void *arg)
     Subtitle sub={0};
     unsigned start=pc_now(),message=start,draw=0,bat=start-6000,probe=start;
     int prev=-1,full=1,blink=0,oldvol=-1,oldbat=-2,charging=0,oldwifi=-1;
-    int prevkey=-1;
+    int prevkey=-1,oldset=-1,oldrow=-1,oldbarge=-1,oldlink=-1;
     for(;;){
         unsigned now=pc_now();
         if(!ui_bios && now-probe>=3000){
@@ -159,14 +192,21 @@ static void display_worker(void *arg)
         int changed=0;
         while(!rtos_pop_from_queue(&captions,&sub,0)){message=now;changed=1;}
         int m=ui_mode;
-        if(m!=UI_WAIT && m!=UI_SPEAK && m!=UI_READY)sub.text[0]=0;
-        if(sub.text[0] && now-message>12000){sub.text[0]=0;changed=1;}
+        if(set_on && m!=UI_READY && m!=UI_OFF && m!=UI_WIFI && m!=UI_ERROR)set_on=0;
+        if(!ui_pin && m!=UI_WAIT && m!=UI_SPEAK && m!=UI_READY)sub.text[0]=0;
+        if(sub.text[0] && !ui_pin && now-message>12000){sub.text[0]=0;changed=1;}
         int eye=(now-start)%4200<135;
         int animate=m!=UI_OFF && m!=UI_WIFI && m!=UI_READY && m!=UI_ERROR;
         if(full || m!=prev || changed || eye!=blink || oldvol!=ui_volume ||
-            oldbat!=ui_battery || oldwifi!=ui_wifi || ((animate || sub.text[0]) && now-draw>=105)){
+            oldbat!=ui_battery || oldwifi!=ui_wifi || set_on!=oldset || set_row!=oldrow ||
+            barge_get()!=oldbarge || link_rev!=oldlink ||
+            ((animate || sub.text[0]) && now-draw>=105)){
             PanelView v={m,ui_wifi,ui_battery,charging,ui_volume,ui_level,now-start,(now-message)/2400,sub.text};
             if(m==UI_TONE)v.level=800;
+            panel_set=set_on;
+            panel_row=set_row;
+            panel_barge=barge_get();
+            panel_link=link_name;
             draw_panel(next,&v);
             if(ui_refresh(next,last,full)){
                 ui_errors++;pc_log("LCD WRITE FAILED");full=1;pc_ms(200);continue;
@@ -174,6 +214,7 @@ static void display_worker(void *arg)
             uint16_t *p=last;last=next;next=p;
             if(full){pc_log("LCD 320x320 FIRST FRAME");ui_report();}
             full=0;draw=now;prev=m;blink=eye;oldvol=v.volume;oldbat=v.battery;oldwifi=v.wifi;
+            oldset=set_on;oldrow=set_row;oldbarge=panel_barge;oldlink=link_rev;
         }
         pc_ms(12);
     }

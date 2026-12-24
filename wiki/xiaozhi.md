@@ -12,8 +12,9 @@
 | ↑ / ↓ | 屏幕背光增 / 减 |
 | F2 | 未连接服务时录 3 秒并在本地回放，再按取消 |
 | F3 | 空闲时两声试音 |
-| F1 | 服务就绪时开始，聆听时结束上行，等待或播报时停止 |
-| Esc | 取消当前轮次或本地录放 |
+| F9 | 未在对话中：打开热点配网。热点名是 `Xiaozhi-` 加 MAC 末两字节，手机浏览器访问 http://192.168.4.1 |
+| F1 | 服务就绪时开始。本机没有本地唤醒词。播报结束后自动继续听，聆听时 F1 结束上行 |
+| Esc | 取消当前轮次和本地录放 |
 
 单板没有键盘也可用串口，逐条发送，等前一个动作结束再继续。
 
@@ -33,21 +34,22 @@ ap_cmd xz check
 
 1. [门限代码](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/xiaozhi_bk7258/gate.h) 在播报最初 8 帧抑制误触发，共 160 ms。
 2. 此后同时要求语音活动检测为真、消回声后平均绝对幅度达到 180。连续 4 帧，即 80 ms，才触发。中间有一帧不够就重新计数。
-3. [会话状态机](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/xiaozhi_bk7258/voice.c) 先静音，发送 `abort`、新一轮 `listen`，再补发最近 180 ms，减少吃掉开头音节。正常播完后下一轮需手动开始。
+3. [会话状态机](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/xiaozhi_bk7258/voice.c) 先静音，发送 `abort`、新一轮 `listen`（`mode` 为 `auto`），再补发最近 180 ms，减少吃掉开头音节。正常播完后自动回到聆听。
 
 保持喇叭位置和音量固定，安静回放与中途插话各做 10 次。记录误切、漏切和 CUT 时间。先用 `ap_cmd xz delay 16` 调附加延迟，16 点约 1 ms，再用 `ap_cmd xz gate 180` 调门限。重启还原。`MAX AVG` 是最大帧平均绝对幅度，不能换算为回声衰减量。装壳后按同样的距离和音量复测。
 
 ## 再接自己的测试服务
 
-这是适配小智 WebSocket v1 的实验客户端。仅支持可信隔离局域网内的明文、无鉴权 `ws://`。握手包含由设备 MAC 生成的标识。语音与字幕也会经过该连接。请用临时网络和你控制的服务端，避免公网、真实隐私语音和公开终端日志。当前没有官方 OTA 激活、WSS、唤醒词或屏幕配网。
+配网、激活和会话按小智开源方案。没有已保存的 Wi-Fi，或保存的网络约 60 秒仍连不上时，板子打开开放热点 `Xiaozhi-XXXX`（XXXX 为 MAC 末两字节）。地址是 http://192.168.4.1 ，DNS 把查询指到这台板子。手机提交网络名、密码，高级选项可改 OTA 地址；留空则用 `https://api.tenclass.net/xiaozhi/ota/`。
+
+连上后向该地址 POST 版本 2 的设备信息，带头 `Device-Id`、`Client-Id`（本机保存的 UUID）、`Activation-Version: 1`。应答里的激活码显示在屏幕上，并继续 POST `{OTA}/activate`，直到返回 200。会话使用应答里的 WebSocket 地址和令牌，握手带 `Authorization`、`Protocol-Version`、`Device-Id`、`Client-Id`。hello 声明设备侧 AEC。聆听模式是 `auto`。应答里的 MQTT 字段完整时走 MQTT 3.1.1，语音是 UDP 上的 AES-CTR Opus；否则走 WebSocket。固件 URL 不下载，本机镜像不是 ESP 应用。没有本地唤醒词，第一轮按 F1。F4 可调音量和打断（宽松 / 标准 / 严格）。
 
 ~~~text
-ap_cmd xz wifi SSID PASSWORD
-ap_cmd xz ws ws://192.0.2.10:8000/xiaozhi/v1/
+ap_cmd xz config
 ap_cmd xz talk
 ap_cmd xz stop
 ~~~
 
-上方使用文档保留地址。替换网络名、测试口令、地址和端口。等 Wi-Fi 获得 IP 再发 `ws`，收到 `READY` 再发 `talk`。说完后可主动 `stop`，也可在检测到语音后静音约 700 ms 自动结束，上行最长 15 秒。断开后重新执行 `ws`。
+`config` 重新打开热点。收到 `READY` 再发 `talk`。说完后可主动 `stop`，也可在检测到语音后静音约 700 ms 自动结束，上行最长 15 秒。断线后用同一 OTA 结果重连。
 
-上行单声道 Opus，16 kHz，每包 60 ms。下行每条二进制消息含一包 Opus，时长为 20 ms 的整数倍，解码至 16 kHz。`stt` 和 `tts/sentence_start` 分页显示。字库以简体中文和基础拉丁为主，缺字显示问号。主机已模拟字幕、停止与打断顺序。在线识别率、实际延时和带壳打断仍需实测。
+上行单声道 Opus，16 kHz，每包 60 ms。下行每条二进制消息含一包 Opus。服务端若给出 24 kHz，先解码再线性重采样到 16 kHz。`stt` 和 `tts/sentence_start` 分页显示。字库以简体中文和基础拉丁为主，缺字显示问号。主机已模拟字幕、停止与打断顺序。在线识别率、实际延时和带壳打断仍需实测。口令只写入本机 EasyFlash。

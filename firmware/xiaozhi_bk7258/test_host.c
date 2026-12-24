@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "duplex.h"
+#include "aes_ctr.h"
 typedef int transport,beken_queue_t,OpusEncoder,OpusDecoder;
 static int live,muted,frames,decoded,voice,seq,order,packets;
 static unsigned energy;
@@ -12,7 +13,7 @@ static int send_frame(const char *p,int n,int binary)
 {
     if (binary) { assert(order==2 && n==1); packets++; }
     else if (strstr(p,"abort")) { assert(muted && !order); order++; }
-    else if (strstr(p,"start")) { assert(order==1); order++; }
+    else if (strstr(p,"start")) { assert(order==1 && strstr(p,"auto")); order++; }
     else { assert(strstr(p,"stop")); order++; }
     return 0;
 }
@@ -34,8 +35,11 @@ int duplex_begin(void) { live=1; return 0; }
 void duplex_end(void) { live=0; }
 void mute_now(void) { muted=1; }
 int render_tick(const int16_t *p) { muted=0; return 0; }
+int render_play(const int16_t *p) { return render_tick(p); }
+int render_hold(void) { return 0; }
 int capture_tick(int16_t *p,unsigned *l)
 { assert(live); *l=energy; p[0]=++frames; return voice; }
+int capture_local(void) { return voice; }
 #include "voice.c"
 static void text_msg(char *s)
 {
@@ -53,6 +57,7 @@ static void play(int count)
 }
 int main(void)
 {
+    assert(!xz_aes_selftest());
     text_msg("{\"type\":\"hello\",\"session_id\":\"s1\"}");
     text_msg("{\"type\":\"stt\",\"text\":\"你好小智\"}");
     assert(!strcmp(test_caption,"你好小智"));
@@ -77,6 +82,8 @@ int main(void)
     assert(order==3 && !live && !listening);
     text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
     assert(live);
+    muted=0;
+    assert(!tick() && !muted);
     head=9; offline();
     assert(!live && !sid[0] && tail==head && !speaking);
     puts("PASS");

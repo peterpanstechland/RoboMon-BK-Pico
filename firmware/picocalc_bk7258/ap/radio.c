@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <stdatomic.h>
 
-enum { MAX_AP=12 };
+enum { MAX_AP=24 };
 static wifi_scan_ap_info_t found[MAX_AP];
 static int n;
 static _Atomic bool scanning,finished;
@@ -28,6 +28,9 @@ void rm_radio_init(void)
 }
 int rm_ap_count(void) { return scanning?-1:n; }
 const char *rm_ap_name(unsigned i) { return i<(unsigned)n ? found[i].ssid : ""; }
+int rm_ap_rssi(unsigned i) { return i<(unsigned)n ? found[i].rssi : 0; }
+int rm_ap_auth(unsigned i) { return i<(unsigned)n ? (int)found[i].security : 0; }
+int rm_ap_channel(unsigned i) { return i<(unsigned)n ? found[i].channel : 0; }
 unsigned rm_wifi_state(void) { return state; }
 int rm_scan(void)
 {

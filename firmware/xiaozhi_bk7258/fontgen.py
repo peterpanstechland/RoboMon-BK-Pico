@@ -1,4 +1,9 @@
-"""Build 2 bpp glyphs for the 320x320 display. Generated data stays in out/."""
+"""Build glyphs for the 320x320 display. Generated data stays in out/.
+
+The 16 px set covers GB2312, so it is stored 1 bit per pixel. A 2 bit copy
+does not fit in the AP flash region once the official TLS session is linked.
+Titles stay 2 bit; there are only a few of them.
+"""
 from pathlib import Path
 import os, hashlib, sys
 from PIL import Image, ImageDraw, ImageFont
@@ -25,13 +30,16 @@ def generate(dst):
             for i in range(0,len(charset),16):
                 print(','.join(map(str,charset[i:i+16]))+',',file=out)
             print('};',file=out)
-            print(f'static const uint8_t {name}_data[][{sz*sz//4}]={{',file=out)
+            print(f'static const uint8_t {name}_data[][{sz*sz//8 if name=="small" else sz*sz//4}]={{',file=out)
             for cp in charset:
                 im=Image.new('L',(sz,sz))
                 draw=ImageDraw.Draw(im)
                 draw.text((sz//2,sz//2),chr(cp),anchor='mm',font=face,fill=255)
                 a=im.tobytes()
-                b=[sum(((a[i+k]+42)//85)<<(2*k) for k in range(4)) for i in range(0,len(a),4)]
+                if name=='small':
+                    b=[sum((a[i+k]>=43)<<(k) for k in range(8)) for i in range(0,len(a),8)]
+                else:
+                    b=[sum(((a[i+k]+42)//85)<<(2*k) for k in range(4)) for i in range(0,len(a),4)]
                 print('{'+','.join(map(str,b))+'},',file=out)
             print('};',file=out)
 if __name__=='__main__':

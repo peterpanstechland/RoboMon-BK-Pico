@@ -17,7 +17,11 @@ static union {
     uint32_t in[MIC_FRAMES+2];
 } dma_buf __attribute__((aligned(64)));
 static RingBufferContext ring;
-static _Atomic unsigned volume=8;
+/* 0–25 is about 0–62% of full scale. /100 was too quiet, and /64 was
+ * still too quiet. The reset during playback was the VAD setjmp overflow,
+ * not this gain. Do not exceed 25. */
+#define VOLUME_DIV 40
+static _Atomic unsigned volume=25;
 static _Atomic unsigned pcm_peak;
 unsigned rm_peak(void) { return atomic_exchange(&pcm_peak,0); }
 static dma_id_t channel=DMA_ID_MAX;
@@ -77,7 +81,7 @@ int rm_mic(unsigned peaks[2])
     cfg.adc_chl=AUD_ADC_CHL_LR;
     cfg.adc_mode=AUD_ADC_MODE_DIFFEN;
     cfg.samp_rate=16000;
-    cfg.adc_gain=0x22;
+    cfg.adc_gain=0x2d;
     if (bk_aud_adc_init(&cfg)!=BK_OK) return PC_IO;
     /* The ADC driver does not apply adc_mode in its init function. */
     if (bk_aud_adc_set_mic_mode(AUD_MIC_BOTH,AUD_ADC_MODE_DIFFEN)!=BK_OK) {
@@ -174,7 +178,7 @@ unsigned rm_stream_push(const int16_t *src,unsigned count,unsigned channels)
     unsigned peak=0;
     for (unsigned i=0;i<count;i++) {
         int val=channels==1?src[i]:((int)src[2*i]+src[2*i+1])/2;
-        val=val*g/100;
+        val=val*g/VOLUME_DIV;
         unsigned amp=val<0?-val:val;
         if (amp>peak) peak=amp;
         pairs[i]=(uint32_t)(uint16_t)val*0x10001u;

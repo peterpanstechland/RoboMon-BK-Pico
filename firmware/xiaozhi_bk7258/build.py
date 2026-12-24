@@ -13,13 +13,13 @@ ap=project/'ap'
 if 'pre' in steps or 'stage' in steps:
     prepare.prepare(sdk,project)
     config=ap/'config/bk7258_ap/config'
-    config.write_text(prepare.configure(config.read_text(),dict(BT=False,BLE=False,SBC=False,BLUETOOTH_AP=False,BT_AT_ENABLE=False,BLE_AT_ENABLE=False,WEBSOCKET=True,WEBSOCKET_FULL_SIZE=True,CJSON_USE=True)))
+    config.write_text(prepare.configure(config.read_text(),dict(BT=False,BLE=False,SBC=False,BLUETOOTH_AP=False,BT_AT_ENABLE=False,BLE_AT_ENABLE=False,WEBSOCKET=True,WEBSOCKET_TLS=True,WEBSOCKET_FULL_SIZE=True,WEBCLIENT=True,WEBCLIENT_TLS=True,CJSON_USE=True)))
     cmake=(base/'ap/CMakeLists.txt').read_text()
-    cmake=re.sub('SRCS .*?INCLUDE_DIRS','SRCS "voice.c" "radio.c" "capture.c"\n    INCLUDE_DIRS',cmake,flags=re.S)
+    cmake=re.sub('SRCS .*?INCLUDE_DIRS','SRCS "voice.c" "radio.c" "capture.c" "portal.c"\n    INCLUDE_DIRS',cmake,flags=re.S)
     # Both SDK archives export aec_init. Resolve it from V3 before the SDK library group.
     v3=sdk/'ap/components/bk_libs/bk7258_ap/libs/libaec_v3.a'
     cmake+=f'\ntarget_link_options(${{COMPONENT_LIB}} INTERFACE "-Wl,-u,aec_init,{v3.as_posix()}")\n'
-    (ap/'CMakeLists.txt').write_text(cmake.replace('bk_init bk_cli','bk_init bk_cli bk_websocket json lwip_intf_v2_1 psa_mbedtls'))
+    (ap/'CMakeLists.txt').write_text(cmake.replace('bk_init bk_cli','bk_init bk_cli bk_websocket webclient json lwip_intf_v2_1 psa_mbedtls'))
 for f in root.glob('*.c'):
     shutil.copyfile(f,ap/f.name)
 for f in root.glob('*.h'):
