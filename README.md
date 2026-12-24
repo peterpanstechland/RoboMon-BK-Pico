@@ -10,12 +10,18 @@
 
 LCD1 主机渲染预览，数值与字幕为样例。首件已确认屏幕、按键和 J9 声音。在线语音与装壳后的打断效果仍需实测。
 
+## PicoCalc
+
+[驱动目录](firmware/picocalc_bk7258/) · [中文指南](wiki/picocalc.md) · [English guide](wiki/en/picocalc.md) · [在线文档](https://peterpanstechland.github.io/zh-Hans/docs/projects/2026/bk-pico/picocalc)
+
+原厂底板可直接使用内置喇叭和音量轮。选择 [speaker 示例](firmware/picocalc_bk7258/examples/speaker/speaker_demo.c)，按 P 试左右、V 回听双麦。默认 board 自检应用另有屏幕、按键、背光、两套电池状态、存储、串口和无线测试。
+
 ## 从这里开始 · Start here
 
 - [01 · 首次上电和硬件](wiki/hardware.md) · [Hardware and first power](wiki/en/hardware.md)
 - [02 · 40 针和 11 个测试点](wiki/pinout.md) · [40 pins and 11 test points](wiki/en/pinout.md)
 - [03 · 构建、下载与恢复](wiki/build.md) · [Build, flash and recover](wiki/en/build.md)
-- [04 · 屏幕、键盘和底板](wiki/picocalc.md) · [Display, keyboard and carrier](wiki/en/picocalc.md)
+- [04 · PicoCalc](wiki/picocalc.md) · [PicoCalc drivers](wiki/en/picocalc.md)
 - [05 · 板载音频、蓝牙和 Wi-Fi](wiki/wireless.md) · [Audio, Bluetooth and Wi-Fi](wiki/en/wireless.md)
 - [06 · 小智 LCD1 和双麦打断](wiki/xiaozhi.md) · [XiaoZhi LCD1 and barge-in](wiki/en/xiaozhi.md)
 - [07 · 实测记录和排障](wiki/validation.md) · [Bench notes and troubleshooting](wiki/en/validation.md)

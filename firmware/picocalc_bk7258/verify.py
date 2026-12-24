@@ -44,6 +44,14 @@ print('PASS board GPIOs and TX-only I2S mapping')
 out=root/'out'
 out.mkdir(exist_ok=True)
 exe=out/'pc_test.exe'
+# Audio regression tests run without the SDK, the board or recorded media.
+for name in ('duty', 'voice'):
+    binary = out / (name + '_test.exe')
+    subprocess.run([args.cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+                    '-Iap', f'tests/test_{name}.c', '-o', str(binary)],
+                   cwd=root, check=True)
+    subprocess.run([str(binary)], cwd=out, check=True, timeout=10)
+
 batt=out/'battery_test.exe'
 subprocess.run([args.cc,'-std=c11','-O2','-Wall','-Wextra','-Werror','-Iap','tests/test_battery.c',
                 '-o',str(batt)],cwd=root,check=True)

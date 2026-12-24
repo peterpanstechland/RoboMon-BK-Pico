@@ -15,7 +15,7 @@ work.mkdir(parents=True, exist_ok=True)
 def run(*cmd):
     subprocess.run(cmd, check=True, cwd=work)
 
-run(sys.executable, root/'build.py', sdk, work, work, 'stage')
+run(sys.executable, '-X', 'utf8', root/'build.py', sdk, work, work, 'stage')
 for name in ['common/bk_include.h', 'common/bk_typedef.h', 'os/mem.h']:
     stub = work/'stubs'/name
     stub.parent.mkdir(exist_ok=True, parents=True)

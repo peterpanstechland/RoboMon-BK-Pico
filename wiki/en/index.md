@@ -2,7 +2,9 @@
 
 [简体中文](../index.md)
 
-**RoboMon BK Pico · A9.5 EVT R1** combines a BK7258 module, two microphones, a digital amplifier and a single-cell power path on a 21 × 72 mm board. Two rows of holes follow the Pico header positions. Plug it into a ClockworkPi PicoCalc to reuse the factory keyboard and 320 × 320 panel. A separate speaker connects to J9.
+**RoboMon BK Pico · A9.5 EVT R1** combines a BK7258 module, two microphones, a digital amplifier and a single-cell power path on a 21 × 72 mm board. Two rows of holes follow the Pico header positions. Plug it into a ClockworkPi PicoCalc to reuse the factory keyboard and 320 × 320 panel. The speaker example uses the built-in pair and volume wheel. J9 is available for an external speaker.
+
+**[PicoCalc drivers](picocalc.md)** · [Quick start](picocalc/start.md) · [Display](picocalc/display.md) · [Keys](picocalc/keyboard.md) · [Battery](picocalc/battery.md) · [Speakers](picocalc/speakers.md) · [Mics](picocalc/microphones.md)
 
 ![Offline home screen](../../assets/idle.png) ![Caption example](../../assets/subtitle-demo.png)
 
@@ -14,10 +16,12 @@ These are desktop renders of the LCD1 drawing code. Battery, volume and captions
 | --- | --- | --- |
 | Fresh assembly | [First power](hardware.md) → [pin diagram](pinout.md) | VSYS present, stable 3V3 and boot output |
 | Computer only | [SDK and host tests](build.md) | Mapping, buses, gauge and 14 UI states pass |
-| Factory PicoCalc | [Carrier diagnostics](picocalc.md) → [audio and radio](wireless.md) | Check color bars, key codes, J9 tone and phone playback separately |
+| Factory PicoCalc | [Carrier diagnostics](picocalc.md) → [audio and radio](wireless.md) | Check color bars, key codes, BAT and the built-in speakers |
 | Voice terminal | [XiaoZhi LCD1](xiaozhi.md) → [bench checks](validation.md) | Start with local playback, then try a controlled server |
 
 ## Choose one application
+
+The **speaker example** accepts `ap_cmd spk`. P tests each side, V replays both microphone takes and the wheel adjusts analog volume.
 
 The **diagnostic app** accepts `ap_cmd robo`. It exercises carrier peripherals, Wi-Fi, a BLE status service and a Classic Bluetooth speaker. **XiaoZhi LCD1** accepts `ap_cmd xz`. It reuses the buses and audio code, disables Bluetooth on the application CPU and adds a Chinese UI, dual-mic capture and voice sessions. Build them separately. Keep a restorable backup before switching.
 
@@ -34,7 +38,7 @@ Evidence covers one engineering sample. Battery qualification, thermals, product
 - [01 · Hardware and first power](hardware.md) · Trace the power path and identify the battery, carrier supply and speaker connections.
 - [02 · 40 pins and 11 test points](pinout.md) · Cross-reference physical pins, Pico names, BK GPIOs and probe coordinates.
 - [03 · Build, flash and recover](build.md) · Pin the SDK, run host tests, distinguish full and application images and verify readback.
-- [04 · Display, keyboard and carrier](picocalc.md) · Check SPI and I²C with color bars and key events, then test storage and audio.
+- [04 · PicoCalc](picocalc.md) · Check SPI and I²C with color bars and key events, then test storage and audio.
 - [05 · Audio, Bluetooth and Wi-Fi](wireless.md) · Follow the signal from a local tone to phone audio, read GATT status and test Wi-Fi.
 - [06 · XiaoZhi LCD1 and barge-in](xiaozhi.md) · Exercise offline playback, captions, echo cancellation, speech gating and the LAN protocol.
 - [07 · Bench notes and troubleshooting](validation.md) · First-board power faults, display measurements, audio clocks and a retest checklist.

@@ -4,12 +4,15 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from prepare import ROOT,prepare
+from prepare import APPS, output_dir, prepare
 
 p=argparse.ArgumentParser()
 p.add_argument('sdk',type=Path)
 p.add_argument('--toolchain',type=Path,required=True,help='directory containing arm-none-eabi-gcc.exe 10.3')
-p.add_argument('--work',type=Path,default=ROOT/'out/native')
+mode = p.add_mutually_exclusive_group()
+mode.add_argument('--app', choices=APPS, default='board')
+mode.add_argument('--project', type=Path, help='Use an already staged PicoCalc application')
+p.add_argument('--work', type=Path)
 p.add_argument('--steps',nargs='+',default=['pre','apinit','ap','cpinit','cp','package'],
                choices=['pre','apinit','ap','cpinit','cp','package'])
 args=p.parse_args()
@@ -17,16 +20,19 @@ sdk=args.sdk.resolve()
 tools=sdk/'tools'
 bt=tools/'build_tools'
 tc=args.toolchain.resolve()
-build=args.work.resolve()
-project=ROOT/'out/picocalc'
+output = output_dir(args.app)
+build = (args.work or output / 'native').resolve()
+project = args.project.resolve() if args.project else output / 'picocalc'
+if args.project and (not args.work or not (project / '.picocalc-generated').is_file()):
+    raise SystemExit('A staged project needs a generated project directory and its own --work')
 part=build/'partitions'
 shim=build/'host'
 if os.name!='nt': raise SystemExit('Use prepare.py --build on Linux')
 if any(' ' in str(d) for d in [project,tc,sdk,build]):
     raise SystemExit('SDK scripts require short directories without spaces')
 if not (tc/'arm-none-eabi-gcc.exe').exists(): raise SystemExit('ARM compiler not found')
-if 'pre' in args.steps:
-    prepare(sdk,project)
+if 'pre' in args.steps and not args.project:
+    prepare(sdk, project, args.app)
 part.mkdir(parents=True,exist_ok=True)
 shim.mkdir(exist_ok=True)
 (shim/'python3.cmd').write_text('@echo off\n"'+sys.executable+'" %*\n')

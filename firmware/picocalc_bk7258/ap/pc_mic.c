@@ -1,0 +1,158 @@
+/* BK7258 differential ADC. RX DMA owns the input ring until stop_rx. */
+#include "pc_mic.h"
+#include "board.h"
+#include <common/bk_include.h>
+#include <driver/aud_adc.h>
+#include <driver/aud_common.h>
+#include <driver/dma.h>
+#include <driver/audio_ring_buff.h>
+#include "sys_hal.h"
+#include "sys_reg.h"
+#include "bk_private/bk_general_dma.h"
+#include <string.h>
+
+static uint32_t rx[BLOCK * 12 + 2] __attribute__((aligned(64)));
+static int16_t pair[2 * BLOCK] __attribute__((aligned(4)));
+static dma_id_t id = DMA_ID_MAX;
+static RingBufferContext input;
+
+void pc_mic_clear(void *ptr, size_t bytes)
+{
+    volatile unsigned char *p = ptr;
+    while (bytes--)
+        *p++ = 0;
+}
+
+static void stop_rx(void)
+{
+    if (id >= DMA_ID_MAX)
+        return;
+    bk_dma_stop(id);
+    bk_dma_deinit(id);
+    bk_dma_free(DMA_DEV_AUDIO, id);
+    id = DMA_ID_MAX;
+}
+
+static int start_rx(uint32_t fifo)
+{
+    dma_config_t cfg = {0};
+    if (bk_dma_driver_init() != BK_OK)
+        return PC_IO;
+    id = bk_dma_alloc(DMA_DEV_AUDIO);
+    if (id >= DMA_ID_MAX)
+        return PC_IO;
+    cfg.mode = DMA_WORK_MODE_REPEAT;
+    cfg.chan_prio = 1;
+    cfg.src.dev = DMA_DEV_AUDIO_RX;
+    cfg.dst.dev = DMA_DEV_DTCM;
+    cfg.src.width = cfg.dst.width = DMA_DATA_WIDTH_32BITS;
+    cfg.src.addr_inc_en = cfg.dst.addr_inc_en = DMA_ADDR_INC_ENABLE;
+    cfg.src.addr_loop_en = cfg.dst.addr_loop_en = DMA_ADDR_LOOP_ENABLE;
+    cfg.src.start_addr = fifo;
+    cfg.src.end_addr = fifo + 4;
+    cfg.dst.start_addr = (uint32_t)rx;
+    cfg.dst.end_addr = cfg.dst.start_addr + sizeof rx;
+    ring_buffer_init(&input, (uint8_t *)rx, sizeof rx, id, RB_DMA_TYPE_WRITE);
+    if (bk_dma_init(id, &cfg) != BK_OK || bk_dma_set_transfer_len(id, 1024) != BK_OK ||
+#if CONFIG_SPE
+        bk_dma_set_src_sec_attr(id, DMA_ATTR_SEC) != BK_OK ||
+        bk_dma_set_dest_sec_attr(id, DMA_ATTR_SEC) != BK_OK ||
+#endif
+        bk_dma_start(id) != BK_OK)
+        return PC_IO;
+    return PC_OK;
+}
+
+static int read_block(void)
+{
+    uint32_t t = pc_now();
+    for (;;) {
+        unsigned fill = ring_buffer_get_fill_size(&input);
+        if (fill >= sizeof(rx) - 8 || bk_dma_get_repeat_wr_pause(id))
+            return 10;
+        if (fill >= sizeof pair)
+            return ring_buffer_read(&input, (uint8_t *)pair, sizeof pair) == sizeof pair ? 0 : 11;
+        if (pc_now() - t > 160)
+            return 12;
+        pc_ms(1);
+    }
+}
+
+int pc_mic_record(int16_t *clips, size_t samples, Meter m[2], const _Atomic bool *cancel,
+                  void (*on_ready)(void))
+{
+    if (!clips || samples < 2 * SAMPLES || !m || !cancel || id < DMA_ID_MAX)
+        return PC_INVALID;
+    if (*cancel)
+        return 14;
+    uint32_t fifo = 0;
+    unsigned t = 0, ms = 0;
+    int rc = 0;
+    bool init = false;
+    memset(m, 0, 2 * sizeof *m);
+    pc_out(RM_AMP, false);
+    aud_adc_config_t adc = DEFAULT_AUD_ADC_CONFIG();
+    adc.adc_chl = AUD_ADC_CHL_LR;
+    adc.adc_mode = AUD_ADC_MODE_DIFFEN;
+    adc.samp_rate = 16000;
+    adc.adc_gain = 45;
+    if (bk_aud_adc_init(&adc) != BK_OK) {
+        rc = 1;
+        goto done;
+    }
+    init = true;
+    if (bk_aud_adc_set_mic_mode(AUD_MIC_BOTH, AUD_ADC_MODE_DIFFEN) != BK_OK ||
+        bk_aud_set_ana_mic0_gain(0) != BK_OK || bk_aud_set_ana_mic1_gain(0) != BK_OK) {
+        rc = 4;
+        goto done;
+    }
+    unsigned reg[2] = {sys_hal_get_ana_reg19_value(), sys_hal_get_ana_reg27_value()};
+    for (unsigned c = 0; c < 2; c++) {
+        if ((reg[c] & (1u << 13)) || !(reg[c] & (1u << 28)) || ((reg[c] >> 15) & 15)) {
+            rc = 5;
+            goto done;
+        }
+    }
+    pc_ms(200);
+    if (bk_aud_adc_get_fifo_addr(&fifo) != BK_OK || start_rx(fifo)) {
+        rc = 6;
+        goto done;
+    }
+    if (bk_aud_adc_start() != BK_OK) {
+        rc = 13;
+        goto done;
+    }
+    t = pc_now();
+    for (unsigned i = 0; i < WARM + TAKE; i++) {
+        if (*cancel) {
+            rc = 14;
+            goto done;
+        }
+        if (i == WARM && on_ready)
+            on_ready();
+        if ((rc = read_block()))
+            goto done;
+        for (unsigned c = 0; c < 2; c++) {
+            int16_t *out = i >= WARM ? clips + c * SAMPLES + (i - WARM) * BLOCK : NULL;
+            meter_block(m + c, pair + c, out, i >= WARM);
+        }
+    }
+    ms = pc_now() - t;
+    if (ms < 3120 || ms > 3300 || m[0].frames != TAKE || m[1].frames != TAKE)
+        rc = 18;
+done:
+    if (init)
+        bk_aud_adc_stop();
+    stop_rx();
+    if (init)
+        bk_aud_adc_deinit();
+    pc_mic_clear(rx, sizeof rx);
+    pc_mic_clear(pair, sizeof pair);
+    if (*cancel)
+        rc = 14;
+    if (rc) {
+        pc_mic_clear(clips, 2 * SAMPLES * sizeof *clips);
+        pc_mic_clear(m, 2 * sizeof *m);
+    }
+    return rc;
+}

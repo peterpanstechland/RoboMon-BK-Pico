@@ -1,6 +1,27 @@
-# 04 · 屏幕、键盘和底板
+# 04 · PicoCalc
 
 [目录](index.md) · [上一章](build.md) · [下一章](wireless.md) · [English](en/picocalc.md)
+
+**RoboMon BK Pico A9.5 EVT R1 × ClockworkPi PicoCalc V2.0**
+
+只想让整机发声？从 [构建内置喇叭示例](picocalc/start.md) 开始。屏幕出现 `SPK 1.3` 后，按 S 检查静音，P 试左右，V 回听两路麦克风。**无需外接 J9**。如果要读 BAT、测 SD 或无线，使用默认 `board` 自检程序。安装和拆卸前先断电。
+
+[驱动源码](https://github.com/peterpanstechland/RoboMon-BK-Pico/tree/main/firmware/picocalc_bk7258) · [内置喇叭示例](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/picocalc_bk7258/examples/speaker/speaker_demo.c) · [40 针引脚表](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/hardware/Pinout.csv)
+
+## 按外设查找
+
+| 任务 | 入口或验收信号 |
+| --- | --- |
+| [构建与首次上电](picocalc/start.md) | `board` / `speaker` · SDK 3.1.1.9 |
+| [屏幕与 SPI](picocalc/display.md) | 320 × 320 · RGB565 → RGB666 |
+| [键盘与背光](picocalc/keyboard.md) | `0x1F` · BIOS / DOWN / HOLD / UP |
+| [底板电量与 BK 电量计](picocalc/battery.md) | BAT · CW2015 · BQ25185 |
+| [内置喇叭与音量轮](picocalc/speakers.md) | GP26 / GP27 · 16 kHz PCM · 40 kHz PWM |
+| [双麦采集与回放](picocalc/microphones.md) | V · PLAY 1 / PLAY 2 · G VOICE |
+| [microSD、外部 RAM 与串口](picocalc/storage.md) | F5 · F6 · F7 |
+| [板载外设与无线](picocalc/board.md) | LED · J9 · BLE · A2DP · Wi-Fi |
+
+**验证范围**　首件确认屏幕显示、按键、电池读数、左右发声、滚轮和双麦回听。SPK 1.3 的试音尾声已修正，默认 G VOICE 2/3 清楚够响。公开版分离了驱动和界面，主机测试与 SDK 双核构建通过，未重新刷板做声学测试。下方 F 键仅适用于 `board` 自检程序。
 
 ## 断电安装
 

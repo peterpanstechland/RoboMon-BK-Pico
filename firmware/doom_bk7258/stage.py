@@ -42,9 +42,7 @@ def stage(sdk,tc,engine):
     (ap/'bk_port.c').write_text(board)
     (ap/'j9.c').write_text((BASE/'ap/audio.c').read_text()+
         '\nunsigned j9_fill(void){return ring_buffer_get_fill_size(&ring)/4;}\n')
-    home=(ap/'demo.c').read_text()
-    font=home[home.index('static const uint8_t glyphs'):home.index('static void check_lcd')]
-    (ap/'font.h').write_text(font)
+    shutil.copyfile(BASE / 'ap/pc_font.h', ap / 'font.h')
     cmake=(ap/'CMakeLists.txt').read_text()
     cmake=re.sub('SRCS .*?INCLUDE_DIRS','SRCS "bk_port.c" "picocalc.c" "play.c" "assets.c" "engine.S" "pipeline.c" "sound.c" "mix.c" "j9.c"\n    INCLUDE_DIRS',cmake,flags=re.S)
     if 'pre' in sys.argv[5:] or (ap/'CMakeLists.txt').read_text()!=cmake:
@@ -55,9 +53,8 @@ if __name__=='__main__':
     sdk,tc,engine,work=map(lambda p:Path(p).resolve(),sys.argv[1:5])
     project=stage(sdk,tc,engine)
     # Delegate to the existing Windows build with this pre-staged project.
-    script=(BASE/'build_windows.py').read_text().replace('from prepare import ROOT,prepare',
-        'ROOT=Path(__file__).resolve().parent.parent\ndef prepare(sdk,project): return project')
-    driver=ROOT/'out/build_port.py'
-    driver.write_text(script)
-    subprocess.run([sys.executable,str(driver),str(sdk),'--toolchain',str(tc),'--work',str(work),
-                    '--steps',*sys.argv[5:]],check=True)
+    subprocess.run([
+        sys.executable, '-X', 'utf8', str(BASE / 'build_windows.py'), str(sdk),
+        '--project', str(project), '--toolchain', str(tc), '--work', str(work),
+        '--steps', *sys.argv[5:],
+    ], check=True)

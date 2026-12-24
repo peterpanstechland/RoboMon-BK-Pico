@@ -23,7 +23,18 @@ def configure(text, options=OPT):
             text += '\n'+line+'\n'
     return text
 
-def prepare(sdk, out):
+APPS = ('board', 'speaker')
+
+
+def output_dir(app):
+    if app not in APPS:
+        raise ValueError(f'Unknown PicoCalc application: {app}')
+    return ROOT / 'out' if app == 'board' else ROOT / 'out' / app
+
+
+def prepare(sdk, out, app='board'):
+    if app not in APPS:
+        raise ValueError(f'Unknown PicoCalc application: {app}')
     sdk = sdk.resolve()
     src = sdk/'projects/spi_lcd_example'
     if not (src/'ap/config/bk7258_ap/config').exists():
@@ -66,14 +77,19 @@ def prepare(sdk, out):
     for f in (ROOT/'ap').iterdir():
         if f.name!='usr_gpio_cfg.h' and f.suffix in ('.h','.c','.txt'):
             shutil.copyfile(f,out/'ap'/f.name)
+    if app == 'speaker':
+        # Explicit source list keeps the diagnostics and J9 application out.
+        for name in ('CMakeLists.txt', 'speaker_demo.c'):
+            shutil.copyfile(ROOT / 'examples' / 'speaker' / name, out / 'ap' / name)
     return out
 
 if __name__ == '__main__':
     p=argparse.ArgumentParser()
     p.add_argument('sdk',type=Path)
     p.add_argument('--build',action='store_true')
+    p.add_argument('--app', choices=APPS, default='board')
     args=p.parse_args()
-    project=prepare(args.sdk,ROOT/'out/picocalc')
+    project = prepare(args.sdk, output_dir(args.app) / 'picocalc', args.app)
     print('Prepared',project,flush=True)
     if args.build:
         subprocess.run(['make','bk7258','SDK_DIR='+str(args.sdk.resolve())],cwd=project,check=True)

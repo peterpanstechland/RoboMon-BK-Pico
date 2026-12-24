@@ -1,6 +1,27 @@
-# 04 · Display, keyboard and carrier
+# 04 · PicoCalc
 
 [Home](index.md) · [Previous](build.md) · [Next](wireless.md) · [简体中文](../picocalc.md)
+
+**RoboMon BK Pico A9.5 EVT R1 × ClockworkPi PicoCalc V2.0**
+
+For sound without an external J9 speaker, [build the speaker example](picocalc/start.md). Look for `SPK 1.3`, then try S for silence, P for left and right, and V for both microphone takes. For BAT, SD or wireless use the default `board` diagnostics. Power down before inserting or removing the board.
+
+[Driver source](https://github.com/peterpanstechland/RoboMon-BK-Pico/tree/main/firmware/picocalc_bk7258) · [Speaker example](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/picocalc_bk7258/examples/speaker/speaker_demo.c) · [40-pin reference](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/hardware/Pinout.csv)
+
+## Find a driver
+
+| Task | Entry point or check |
+| --- | --- |
+| [Build and first boot](picocalc/start.md) | `board` / `speaker` · SDK 3.1.1.9 |
+| [Display and SPI](picocalc/display.md) | 320 × 320 · RGB565 → RGB666 |
+| [Keyboard and lights](picocalc/keyboard.md) | `0x1F` · BIOS / DOWN / HOLD / UP |
+| [Carrier and BK batteries](picocalc/battery.md) | BAT · CW2015 · BQ25185 |
+| [Speakers and volume wheel](picocalc/speakers.md) | GP26 / GP27 · 16 kHz PCM · 40 kHz PWM |
+| [Dual microphones](picocalc/microphones.md) | V · PLAY 1 / PLAY 2 · G VOICE |
+| [microSD, external RAM and UART](picocalc/storage.md) | F5 · F6 · F7 |
+| [Onboard I/O and wireless](picocalc/board.md) | LED · J9 · BLE · A2DP · Wi-Fi |
+
+**Verification**  The unit displayed pixels, reported keys and BAT, and passed listening checks for both speakers, the wheel and both microphones. SPK 1.3 eliminated the extra sound at the end of each probe. Voice profile 2 was clear. The published driver split passed host tests and dual-core builds. It has not been flashed for another acoustic check. The F keys below apply to `board` diagnostics.
 
 ## Fit with power off
 
