@@ -8,6 +8,21 @@ PC2 uses both differential microphones on the A9.5 EVT R1 and both speakers on t
 
 These 320 × 320 previews use the device renderer with example values. The device interface is in Simplified Chinese.
 
+## PC2.1 · F5 Bluetooth speaker
+
+![Pairing](../../assets/xz-pc21-pair.png) ![Playback](../../assets/xz-pc21-playing.png)
+
+The previews use example counters. PC2.1 uses an [extended USB-only build](build.md). PC2 remains separately buildable.
+
+1. Press F5 from idle. End any voice conversation with Esc first. Bluetooth speaker mode suspends Wi-Fi and keeps microphones off.
+2. Select **RoboMon Audio** on your phone within 120 seconds. Only open pairing when needed. Forget a stale phone pairing if necessary.
+3. Start with the wheel and phone volume low. Select the device for media output. V/B changes digital volume. The display shows input rate, decoded frames and drops. F5 or Esc disconnects and waits for the decoder to release PWM. If Wi-Fi was up it will attempt to reconnect.
+4. [Classic Bluetooth A2DP](../../firmware/picocalc_bk7258/ap/speaker.c) accepts SBC. The [resampler](../../firmware/xiaozhi_bk7258/bt_pcm.h) handles 16, 32, 44.1 and 48 kHz, mixes stereo, filters higher rates and feeds both speakers the same 16 kHz signal. This mode has no headset microphone. The standalone diagnostics still route Bluetooth to J9.
+
+The [BK7258](https://www.bekencorp.com/en/goods/detail/cid/60.html) supports 2.4 GHz single-band Wi-Fi 6 (802.11b/g/n/ax). The CP enables WIFI6 and WIFI6_CODE_STACK. A 5 GHz-only network will not appear. After receiving an IP the application queries SDK support mode. A value of 2 indicates HE support. It does not measure throughput or per-packet modulation.
+
+The standalone serial command **ap_cmd xz bt** reports status. Replace bt with bton to enter or btoff to exit. MODE 0 is idle, 1 is waiting, 2 is connected, 3 has an active decoder and 4 indicates an initialization error. FRAMES counts decoded SBC frames accepted by the output. DROPS includes queue, parser and output failures. The sample played phone audio with a rising frame count. F2 replayed both channels clearly after exit. F5 reopened speaker mode.
+
 ## Start offline
 
 | Key | Action |

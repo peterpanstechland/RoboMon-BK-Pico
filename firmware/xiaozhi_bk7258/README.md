@@ -4,6 +4,18 @@
 
 使用 A9.5 EVT R1 的两颗模拟麦克风和原厂 PicoCalc V2.0 的左右喇叭。J9 功放关闭。与 `board` 和 `speaker` 两个独立示例分开构建。离线按 F3 检查左右声道、F2 回听两个通道。F4 设置，F9 配网，服务就绪后 F1 对话。
 
+## PC2.1 · F5 蓝牙音箱
+
+带 --bt 构建的扩展版可以从待机页按 F5，手机选择 RoboMon Audio，F5 或 Esc 退出。音箱模式暂停小智、关闭话筒，退出后恢复先前的网络连接。与经典蓝牙音箱自检使用不同输出，PC2.1 走 PicoCalc 的 P22/P23。
+
+**仅 USB 更新**。请先阅读[扩展分区和回退说明](../../wiki/build.md)。默认构建是原布局 PC2，不带蓝牙音箱。PC2.1 调用方式如下。
+
+~~~powershell
+python -X utf8 firmware/xiaozhi_bk7258/build.py ../bk_avdk_smp C:/bk/arm/bin C:/bk/work-xzbt --bt
+~~~
+
+PC2.1 is an explicit USB-only build with an extended AP. Read the [partition and rollback notes](../../wiki/en/build.md) before installing. F5 opens a two-minute A2DP window, F5 or Esc returns to voice mode. BLE GATT control and headset calls are outside this application.
+
 ## Driver and application boundaries
 
 | Area | Source | Owner |
@@ -14,6 +26,7 @@
 | Conversation, local tests, Opus and service | [voice.c](voice.c), [mqtt_udp.h](mqtt_udp.h) | Voice task, one session |
 | Network policy and phone setup | [network.h](network.h), [portal.c](portal.c), [portal.html](portal.html) | Station policy in worker, HTTP handoff from AP task |
 | Settings, events and graphics | [prefs.h](prefs.h), [menu.h](menu.h), [display.h](display.h), [menu_draw.h](menu_draw.h) | LCD task, one menu state |
+| Bluetooth sink | [speaker.c](../picocalc_bk7258/ap/speaker.c), [bt_mode.h](bt_mode.h), [bt_output.c](bt_output.c), [bt_pcm.h](bt_pcm.h) | SBC queue, rate conversion and exclusive PWM ownership |
 | Host checks | [verify.py](verify.py), [test_network.c](test_network.c), [test_controls.c](test_controls.c), [test_host.c](test_host.c), [test_panel.c](test_panel.c) | No board or service needed |
 
 ## Windows build

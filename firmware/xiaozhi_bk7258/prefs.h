@@ -45,6 +45,7 @@ typedef struct { char name[33]; int rssi; int auth; } Network;
 typedef struct {
     unsigned generation, state, count, attempt, seconds;
     bool saved;
+    unsigned wifi_mode;
     char ssid[33], ip[16], ap[24], secret[13];
     Network list[24];
 } NetworkView;

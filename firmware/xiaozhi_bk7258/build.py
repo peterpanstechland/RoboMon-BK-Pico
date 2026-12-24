@@ -7,15 +7,36 @@ sys.path.insert(0,str(base))
 import prepare
 from fontgen import generate
 sdk,tc,work=[Path(x).resolve() for x in sys.argv[1:4]]
-steps=sys.argv[4:] or ['pre','apinit','ap','cpinit','cp','package']
-project=root/'out/picocalc'
+bt = '--bt' in sys.argv[4:]
+steps = [s for s in sys.argv[4:] if s != '--bt'] or ['pre','apinit','ap','cpinit','cp','package']
+project = root / ('out/bt/picocalc' if bt else 'out/picocalc')
 ap=project/'ap'
 if 'pre' in steps or 'stage' in steps:
     prepare.prepare(sdk,project)
     config=ap/'config/bk7258_ap/config'
-    config.write_text(prepare.configure(config.read_text(encoding='utf-8'),dict(BT=False,BLE=False,SBC=False,BLUETOOTH_AP=False,BT_AT_ENABLE=False,BLE_AT_ENABLE=False,WEBSOCKET=True,WEBSOCKET_TLS=True,WEBSOCKET_FULL_SIZE=True,WEBCLIENT=True,WEBCLIENT_TLS=True,CJSON_USE=True)))
+    options = dict(BT=bt, BLE=bt, SBC=bt, BLUETOOTH_AP=bt, BT_AT_ENABLE=False,
+                   BLE_AT_ENABLE=False, WEBSOCKET=True, WEBSOCKET_TLS=True,
+                   WEBSOCKET_FULL_SIZE=True, WEBCLIENT=True, WEBCLIENT_TLS=True,
+                   CJSON_USE=True)
+    sources = ['voice.c','radio.c','capture.c','portal.c','pc_mic.c','pc_speaker.c']
+    if bt:
+        # Explicit USB-only target. Keep both images, user data and RF offsets
+        # fixed. This target uses the first 544 KiB of the old OTA staging area.
+        layout = project/'partitions/bk7258/auto_partitions.csv'
+        original = layout.read_text()
+        if 'primary_ap_app,,1156k,' not in original or 'ota,,1428K,' not in original:
+            raise SystemExit('Unexpected flash layout')
+        layout.write_text(original.replace('primary_ap_app,,1156k,','primary_ap_app,,1700k,')
+                          .replace('ota,,1428K,','ota,,884K,'))
+        options.update(BLUETOOTH_HOST_ONLY=True, BLUETOOTH_AUTO_ENABLE=True, AT=False,
+                       OTA_HTTP=False, OTA_FUNCTION=False)
+        sources.extend(['speaker.c', 'bt_output.c'])
+    config.write_text(prepare.configure(config.read_text(encoding='utf-8'),options))
     cmake=(base/'ap/CMakeLists.txt').read_text(encoding='utf-8')
-    cmake=re.sub('SRCS .*?INCLUDE_DIRS','SRCS "voice.c" "radio.c" "capture.c" "portal.c" "pc_mic.c" "pc_speaker.c"\n    INCLUDE_DIRS',cmake,flags=re.S)
+    files = ' '.join('"' + name + '"' for name in sources)
+    cmake=re.sub('SRCS .*?INCLUDE_DIRS','SRCS '+files+'\n    INCLUDE_DIRS',cmake,flags=re.S)
+    if bt:
+        cmake+='\ntarget_compile_definitions(${COMPONENT_LIB} PRIVATE XZ_BT=1)\n'
     # Both SDK archives export aec_init. Resolve it from V3 before the SDK library group.
     v3=sdk/'ap/components/bk_libs/bk7258_ap/libs/libaec_v3.a'
     cmake+=f'\ntarget_link_options(${{COMPONENT_LIB}} INTERFACE "-Wl,-u,aec_init,{v3.as_posix()}")\n'
@@ -42,7 +63,7 @@ shutil.copyfile(base / 'ap/pc_font.h', ap / 'ascii.inc')
 generate(ap/'panel_font.inc')
 import json
 (ap/'portal_page.inc').write_text(json.dumps((root/'portal.html').read_text(encoding='utf-8'),ensure_ascii=False), encoding='utf-8')
-for name in ('pc_mic.c','pc_mic.h','pc_speaker.c','pc_speaker.h','pc_pwm_duty.h'):
+for name in ('board.h','speaker.c','sbc_packet.h','pc_mic.c','pc_mic.h','pc_speaker.c','pc_speaker.h','pc_pwm_duty.h'):
     shutil.copyfile(base/'ap'/name, ap/name)
 if steps==['stage']:
     sys.exit(0)
@@ -51,3 +72,15 @@ subprocess.run([
     '--project', str(project), '--toolchain', str(tc), '--work', str(work),
     '--steps', *steps,
 ], check=True)
+
+if bt and 'package' in steps:
+    package = work/'package'
+    payload = (package/'all-app.bin').read_bytes()
+    if not 0x286000 < len(payload) <= 0x30e000:
+        raise SystemExit('Unexpected BT package extent')
+    app = payload[0x165000:]
+    app += bytes([255]) * (-len(app) % 4096)
+    (package/'pc21-usb-ap-0x165000.bin').write_bytes(app)
+    if (package/'app_pack.rbl').is_file():
+        (package/'app_pack.rbl').replace(package/'tmp'/'NOT_FOR_OTA.rbl')
+    print('PC2.1 expanded layout, USB only. Verify backups and available space before writing.')

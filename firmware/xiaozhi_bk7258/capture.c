@@ -18,7 +18,9 @@ static int16_t mic[2*N], ref[N], clean[N], raw_mono[N];
 static int raw_dc;
 static unsigned delay=16, noise=24, speaker_energy, raw_level, clean_level;
 static int active;
-static unsigned volume = 12, last_frame;
+static unsigned last_frame;
+static _Atomic unsigned volume = 12;
+unsigned xz_audio_volume(void) { return volume; }
 static unsigned levels[2];
 static int lpf[2];
 

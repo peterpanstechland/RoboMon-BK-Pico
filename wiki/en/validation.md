@@ -10,6 +10,7 @@
 | Carrier | Stock keyboard and LCD worked, V/B changed the LCD1 number | Other revisions and third-party displays |
 | J9 and radio | Tones and phone music audible, concurrent BLE, 42 Wi-Fi networks detected | Peak load, reconnect endurance and live speech |
 | LCD1 | BIOS `0x16`, first frame around 1.46 s, ERR 0 at update 131 | Panel refresh and pixel readback |
+| XiaoZhi PC2.1 | Full 1700 KiB readback. F5 paired with a phone, the decoded frame count advanced and playback was audible on the carrier. Both microphones replayed clearly after exit and F5 reopened speaker mode | Sustained drop rate, acoustic measurements and live HE negotiation |
 | XiaoZhi PC2 | AP readback, LCD transfer, 30 simultaneous ADC and silent playback frames, Wi-Fi scan, left and right audible, two clear F2 replays, F4 controls | Provisioning, live sessions and acoustic interruption |
 | Host regression | Mappings, buses, gauge, captions, interruption logic and 14 UI states passed | Acoustic false cuts and gauge accuracy |
 | Assembly | Connections reviewed and two PCB checks run | Battery qualification, heat, droop and production yield |

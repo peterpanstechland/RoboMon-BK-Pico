@@ -24,6 +24,21 @@ int main(void)
         mock.list[i].auth=i!=4;
     }
     snapshot("home");
+#ifdef XZ_BT
+    panel_bt=1;
+    panel_seconds=120;
+    snapshot("pair");
+    panel_bt=2;
+    snapshot("paired");
+    panel_bt=3;
+    panel_hz=44100;
+    panel_frames=12000;
+    panel_peak=18000;
+    snapshot("playing");
+    panel_bt=5;
+    snapshot("leaving");
+    panel_bt=0;
+#endif
     menu.page=SETUP;
     snapshot("settings");
     menu.page=WIFI_MENU;

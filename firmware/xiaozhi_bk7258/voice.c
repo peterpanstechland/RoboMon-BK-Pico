@@ -692,11 +692,18 @@ static int pipeline_check(void)
     return rc;
 }
 
+#ifdef XZ_BT
+#include "bt_mode.h"
+#endif
 static int command(Command *c)
 {
+#ifdef XZ_BT
+    if (bt_command(c->op)) return 0;
+#endif
     if (net_command(c)) return 0;
     if (!strcmp(c->op,"pipe")) return pipeline_check();
     if (!strcmp(c->op,"status")) {
+        BK_LOGI("XZ","WIFI MODE %u / STATION %u\r\n",network.wifi_mode,rm_wifi_state());
         BK_LOGI("XZ","PC2 NET %u COUNT %u LINK %u VOL %d PROFILE %u GATE %d FOLLOW %u\r\n",
                 network.state, network.count, rm_wifi_state(), ui_volume, ui_profile,
                 barge_get(), ui_follow);
@@ -758,6 +765,10 @@ static void worker(void *arg)
         pc_log("INIT FAILED"); return;
     }
     rm_radio_init();
+#ifdef XZ_BT
+    rm_speaker_init();
+    pc_log("PC2.1 / F5 BLUETOOTH / USB UPDATE");
+#endif
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
@@ -769,8 +780,28 @@ static void worker(void *arg)
     for (;;) {
         pc_ms(1);
         rm_radio_poll();
+#ifdef XZ_BT
+        bt_poll();
+#endif
         unsigned link=rm_wifi_state();
         uint32_t now=pc_now();
+#ifdef XZ_BT
+        if (ui_bt) {
+            online=0;
+            reopen_at=0;
+            overflow=0;
+            tail=head;
+            Command ctl;
+            if (!rtos_pop_from_queue(&commands,&ctl,0)) {
+                command(&ctl);
+                scrub(&ctl,sizeof ctl);
+            }
+            network_sync();
+            ui_state();
+            pc_ms(5);
+            continue;
+        }
+#endif
         network_poll(link,now);
         save_settings();
         if (link==RM_WIFI_UP && network.state==NW_UP && !ota_ready && !busy && !sid[0] &&
@@ -804,6 +835,9 @@ static void worker(void *arg)
             int rc=command(&c);
             scrub(&c,sizeof c);
             if (rc) goto fail;
+#ifdef XZ_BT
+            if (ui_bt) { online=0; continue; }
+#endif
         }
         if (atomic_exchange(&overflow,0)) goto fail;
         if (link!=RM_WIFI_UP && xz_mqtt_up()) xz_mqtt_stop();

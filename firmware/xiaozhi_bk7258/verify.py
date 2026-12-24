@@ -33,3 +33,9 @@ run(work/'controls.exe')
 
 run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', root/'test_network.c', '-o', work/'network.exe')
 run(work/'network.exe')
+
+run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', root/'test_bt.c', '-o', work/'bt.exe')
+run(work/'bt.exe')
+run(args.cc, '-DXZ_BT=1', '-Os', '-I'+str(root/'out/picocalc/ap'), root/'test_panel.c',
+    '-o', work/'panel_bt.exe')
+run(work/'panel_bt.exe')

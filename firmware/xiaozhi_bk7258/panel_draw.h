@@ -117,6 +117,10 @@ static Preferences panel_prefs;
 static unsigned panel_ch,panel_l,panel_r,panel_flash;
 static const NetworkView *panel_net;
 static const char *panel_link;
+#ifdef XZ_BT
+static unsigned panel_bt,panel_hz,panel_seconds,panel_frames,panel_drops,panel_peak;
+#include "bt_draw.h"
+#endif
 static const char *fit_line(const char *s)
 {
     int width=0;
@@ -219,6 +223,9 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
     if(v->charging)pixel_text(284,15,"+",2,WHITE);
     box(16,43,288,1,FAINT);
     box(16,43,30,2,color);
+#ifdef XZ_BT
+    if (panel_bt) { draw_bt(v); return; }
+#endif
     if (menu.page) { draw_menu(); return; }
     for(int side=0;side<2;side++){
         int sign=side?-1:1;
@@ -242,6 +249,10 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
         phrase(160,231,16,EDGE,line);
     } else if (v->caption && v->caption[0]) subtitles(v->caption,v->page);
     else if (m==UI_SPEAK && panel_prefs.barge==3) phrase(160,231,16,GRAY,"按 Esc 停止播报");
+#ifdef XZ_BT
+    else if (m==UI_OFF || m==UI_READY)
+        phrase(160,231,16,GRAY,m==UI_OFF?"F2 回听  F3 试音  F5 蓝牙":"F5 蓝牙音箱  F9 配网");
+#endif
     else phrase(160,231,16,GRAY,panel_hints[m]);
     box(16,268,288,1,FAINT);
     if(m==UI_REC || m==UI_PLAY || m==UI_TONE || m==UI_MIC) keycap(16,"F2","取消");

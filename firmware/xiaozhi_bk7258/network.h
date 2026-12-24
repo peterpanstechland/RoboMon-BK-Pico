@@ -108,6 +108,7 @@ static void network_stop(void)
     scan_request = 0;
     can_join = replacing = false;
     reconnect_at = 0;
+    network.wifi_mode = 0;
     network.ip[0] = 0;
     network.attempt = 0;
     network.state = network.saved ? NW_SAVED : NW_IDLE;
@@ -257,6 +258,13 @@ static void network_poll(unsigned link, uint32_t now)
             netif_ip4_config_t ip = {0};
             if (!bk_netif_get_ip4_config(NETIF_IF_STA, &ip))
                 snprintf(network.ip, sizeof network.ip, "%.15s", ip.ip);
+#ifndef XZ_NET_TEST
+            /* Query only after station creation. This is an SDK support
+             * indication, not a measured bitrate or per-frame PHY mode. */
+            uint8_t mode = 0;
+            if (bk_wifi_get_support_wifi_mode(&mode)==BK_OK && mode<=2)
+                network.wifi_mode = mode;
+#endif
             network.attempt = 0;
             network.state = saved ? NW_UP : NW_STORE_ERR;
             can_join = saved;
@@ -267,6 +275,7 @@ static void network_poll(unsigned link, uint32_t now)
         } else if (link == RM_WIFI_FAIL || expired(now,deadline)) failed_join();
     } else if (network.state == NW_UP && link != RM_WIFI_UP) {
         service_reset();
+        network.wifi_mode = 0;
         network.ip[0] = 0;
         network.attempt = 0;
         failed_join();

@@ -41,3 +41,7 @@ int rm_speaker_toggle(void);
 void rm_speaker_poll(void);
 unsigned rm_speaker_state(void);
 void rm_speaker_stats(void);
+unsigned rm_speaker_rate(void);
+unsigned rm_speaker_frames(void);
+unsigned rm_speaker_drops(void);
+unsigned rm_speaker_seconds(void);

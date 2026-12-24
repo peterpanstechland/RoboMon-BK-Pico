@@ -1,0 +1,45 @@
+/* Only the SBC consumer owns this adapter. Never wait in a radio callback. */
+#include "board.h"
+#include "pc_speaker.h"
+#include "bt_pcm.h"
+#include <stdatomic.h>
+
+static BtPcm converter;
+static _Atomic unsigned peak;
+extern unsigned xz_audio_volume(void);
+
+int rm_stream_start(unsigned rate)
+{
+    peak=0;
+    if (bt_pcm_init(&converter,rate)) return PC_INVALID;
+    return pc_spk_open();
+}
+
+void rm_stream_stop(void)
+{
+    pc_spk_close();
+    memset(&converter,0,sizeof converter);
+    peak=0;
+}
+
+unsigned rm_stream_push(const int16_t *src, unsigned count, unsigned channels)
+{
+    int16_t pcm[128];
+    unsigned n=bt_pcm_convert(&converter,src,count,channels,pcm);
+    if (!n) return 0;
+    unsigned amplitude=0;
+    for (unsigned i=0;i<n;++i) {
+        unsigned magnitude=pcm[i]<0 ? -(int)pcm[i] : pcm[i];
+        if (amplitude<magnitude) amplitude=magnitude;
+    }
+    peak=amplitude;
+    unsigned t=pc_now();
+    for (;;) {
+        int rc=pc_spk_push(pcm,n,xz_audio_volume());
+        if (!rc) return count;
+        if (rc<0 || pc_now()-t>=35) return 0;
+        pc_ms(1);
+    }
+}
+
+unsigned rm_peak(void) { return peak; }

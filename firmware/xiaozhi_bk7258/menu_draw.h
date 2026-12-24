@@ -40,7 +40,7 @@ static void draw_menu(void)
     const NetworkView *net=panel_net;
     const Preferences s=panel_prefs;
     char val[48];
-    const char *tag="WLAN / 2.4G";
+    const char *tag="Wi-Fi 6 / 2.4G";
     const char *title="无线网络";
     if (menu.page==SETUP) {title="设备设置";tag="PICO / XZ 2";}
     if (menu.page==ACCESS_POINTS) title="选择网络";
@@ -133,7 +133,10 @@ static void draw_menu(void)
         }
         phrase(160,122,16,WHITE,text);
         phrase(160,159,16,net->state==NW_FAIL?CORAL:MINT,hint);
-        if (net->state==NW_UP) clipped_label(26,201,264,GRAY,net->ssid);
+        if (net->state==NW_UP) {
+            clipped_label(26,201,264,GRAY,net->ssid);
+            if (net->wifi_mode==2) phrase(160,231,16,BLUE,"SDK 报告支持 HE / 11ax");
+        }
         menu_footer(net->state==NW_JOIN||net->state==NW_RETRY||net->state==NW_SCAN?"请稍候":"Enter 继续","Esc 返回");
     }
 }

@@ -20,6 +20,9 @@ static unsigned waiting_at,error_at;
 static _Atomic int link_rev;
 static char password_entry[64];
 static unsigned edit_at;
+#ifdef XZ_BT
+static _Atomic unsigned ui_bt;
+#endif
 static _Atomic bool use_mqtt;
 static void ui_transport(const char *name)
 {
@@ -126,6 +129,18 @@ static void ui_press(unsigned key)
     int m = ui_mode;
     ui_keys++;
     edit_at = pc_now();
+#ifdef XZ_BT
+    if (ui_bt) {
+        if (key==K_ESC || key==F5_KEY) ui_command("btoff");
+        if (key=='b' || key=='B') ui_command("up");
+        if (key=='v' || key=='V') ui_command("down");
+        return;
+    }
+    if (key==F5_KEY && !menu.page && (m==UI_OFF || m==UI_WIFI || m==UI_READY || m==UI_ERROR)) {
+        ui_command("bton");
+        return;
+    }
+#endif
     if (m == UI_REC || m == UI_PLAY || m == UI_MIC || m == UI_TONE) {
         if (key == K_ESC || key == F2_KEY) ui_cancel = true;
         return;
@@ -251,6 +266,14 @@ static void display_worker(void *arg)
         if(sub.text[0] && !ui_pin && now-message>12000){sub.text[0]=0;changed=1;}
         int eye=(now-start)%4200<135;
         int animate=m!=UI_OFF && m!=UI_WIFI && m!=UI_READY && m!=UI_ERROR;
+#ifdef XZ_BT
+        if (ui_bt && menu.page) {
+            scrub(password_entry,sizeof password_entry);
+            menu.typed=0;
+            switch_page(&menu,HOME);
+        }
+        if (ui_bt!=panel_bt || (ui_bt && now-draw>=200)) changed=1;
+#endif
         if(full || m!=prev || changed || eye!=blink || oldvol!=ui_volume ||
             oldbat!=ui_battery || oldwifi!=ui_wifi || menu.revision!=oldmenu || ui_channel!=oldchan ||
             ui_store_error!=oldstore || link_rev!=oldlink ||
@@ -264,6 +287,14 @@ static void display_worker(void *arg)
             panel_r=ui_right;
             panel_ch=ui_channel;
             panel_flash=ui_store_error;
+#ifdef XZ_BT
+            panel_bt=ui_bt;
+            panel_hz=rm_speaker_rate();
+            panel_seconds=rm_speaker_seconds();
+            panel_frames=rm_speaker_frames();
+            panel_drops=rm_speaker_drops();
+            panel_peak=rm_peak();
+#endif
             draw_panel(next,&v);
             if(ui_refresh(next,last,full)){
                 ui_errors++;pc_log("LCD WRITE FAILED");full=1;pc_ms(200);continue;

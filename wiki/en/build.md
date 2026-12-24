@@ -45,6 +45,25 @@ Append stage to prepare the application only. The script stages port.inc, ascii.
 
 PC2 was built and packaged on Windows with Arm GNU 10.3-2021.10. One EVT R1 passed application programming, full readback and startup. Earlier LCD1 builds used a different toolchain. Determine the image length from the current package.
 
+## 3.1 · Optional XiaoZhi PC2.1 Bluetooth speaker
+
+Use --bt and a dedicated work directory to include F5 switching. The default PC2 build retains its original layout.
+
+~~~powershell
+python -X utf8 firmware/xiaozhi_bk7258/build.py ../bk_avdk_smp C:/bk/arm/bin C:/bk/work-xzbt --bt
+~~~
+
+| Region | PC2 | PC2.1 |
+| --- | --- | --- |
+| Physical AP, end exclusive | 0x165000 to 0x286000 | 0x165000 to 0x30E000 |
+| Full readback length | 0x121000 | 0x1A9000 |
+| OTA staging | 1428 KiB | 884 KiB remaining, insufficient for this bundle |
+| First user byte | 0x3EB000 | 0x3EB000 |
+
+**USB updates only.** The tested EVT R1 keeps its existing loader and communication firmware. Both still refer to the former OTA offset. PC2.1 uses its first 544 KiB. Never invoke legacy OTA writes. The XiaoZhi registration endpoint only supplies service details. Before the first upgrade, back up the application and extension and verify that every byte from 0x286000 up to but excluding 0x30E000 reads 0xFF. Stop if occupied. For subsequent updates verify against the current extended image. Verify each device layout independently.
+
+For this verified hardware, loader and CP combination, the USB AP artifact is package/pc21-usb-ap-0x165000.bin. Write at 0x165000. Compare a complete 0x1A9000-byte readback against the written prefix and unchanged suffix. Rollback must restore the old application and the original 544 KiB extension backup. The 0x121000 example below is for the original layout only.
+
 ## 4 · Back up, program and verify
 
 1. Disconnect the carrier and J11 battery. Connect only the board USB-C. Identify CH340K by unplugging and reconnecting. This sample reported `1A86:7522`. Confirm stability and close terminals. Keep a full backup, boot log, revision, partition map and hashes outside Git.

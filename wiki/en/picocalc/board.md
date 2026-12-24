@@ -2,7 +2,7 @@
 
 [PicoCalc](../picocalc.md) · [简体中文](../../picocalc/board.md) · [Online guide](https://peterpanstechland.github.io/docs/projects/2026/bk-pico/picocalc/board)
 
-Use the `board` diagnostics for these checks. Wireless and J9 belong to the BK board. The `speaker` example registers only the `spk` command group and holds the J9 amplifier off. XiaoZhi PC2 also uses the carrier speakers. A2DP still uses J9.
+Use the `board` diagnostics for these checks. Wireless and J9 belong to the BK board. The `speaker` example registers only the `spk` command group and holds the J9 amplifier off. XiaoZhi PC2 also uses the carrier speakers. A2DP in these diagnostics uses J9. The [PC2.1 F5 speaker](../xiaozhi.md) routes A2DP to the carrier.
 
 | Feature | Action | Source |
 | --- | --- | --- |

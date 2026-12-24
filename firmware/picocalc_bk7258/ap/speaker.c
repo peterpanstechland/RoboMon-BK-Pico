@@ -14,10 +14,10 @@
 #include <string.h>
 #include "sbc_packet.h"
 
-typedef struct { uint16_t len; uint8_t data[1024]; } media_t;
+typedef struct { unsigned generation; uint16_t len; uint8_t data[1024]; } media_t;
 static beken_queue_t queue;
 static _Atomic bool allowed,connected,streaming,running;
-static _Atomic unsigned packets,frames,loss,rate,init;
+static _Atomic unsigned packets,frames,loss,rate,init,generation;
 static bk_bd_addr_t peer;
 static bk_bt_linkkey_storage_t bond;
 static bool bonded;
@@ -28,6 +28,7 @@ static void media(const uint8_t *buf,uint16_t len)
     if (!allowed || !streaming || !buf || !queue) return;
     media_t msg;
     if (len>sizeof msg.data || len<5) {loss++; return;}
+    msg.generation=generation;
     msg.len=len;
     memcpy(msg.data,buf,len);
     if (rtos_push_to_queue(&queue,&msg,0)!=BK_OK) loss++;
@@ -45,9 +46,13 @@ static void decode(void *arg)
             rm_stream_stop(); bk_sbc_decoder_deinit();
             running=false; active=0;
         }
-        if (!got || !streaming || !allowed || !current) continue;
+        if (!got || !streaming || !allowed || !current || msg.generation!=generation) continue;
         if (!active) {
             running=true;
+            if (!allowed || !streaming || msg.generation!=generation) {
+                running=false;
+                continue;
+            }
             if (bk_sbc_decoder_init(&decoder)!=BK_OK || rm_stream_start(current)) {
                 pc_log("A2DP / AUDIO INIT ERROR");
                 bk_sbc_decoder_deinit();
@@ -55,12 +60,16 @@ static void decode(void *arg)
                 continue;
             }
             active=current;
+#ifdef XZ_BT
+            pc_log("A2DP / PCM TO PICOCALC");
+#else
             pc_log("A2DP / PCM TO I2S");
+#endif
         }
         unsigned count=msg.data[0]&15;
         if (!count || (msg.data[0]&0xf0)) {loss++;continue;}
         unsigned off=1;
-        for (unsigned i=0;i<count && streaming && allowed;i++) {
+        for (unsigned i=0;i<count && streaming && allowed && msg.generation==generation;i++) {
             unsigned len=rm_sbc_length(msg.data+off,msg.len-off,active);
             if (!len) {loss++;break;}
             int result=bk_sbc_decoder_frame_decode(&decoder,msg.data+off,len);
@@ -90,7 +99,7 @@ static void a2dp(bk_a2dp_cb_event_t event,bk_a2dp_cb_param_t *p)
             bk_bt_gap_set_visibility(BK_BT_NON_CONNECTABLE,BK_BT_NON_DISCOVERABLE);
             pc_log("A2DP / CONNECTED");
         } else if (p->conn_state.state==BK_A2DP_CONNECTION_STATE_DISCONNECTED) {
-            streaming=connected=allowed=false; rate=0;
+            streaming=connected=allowed=false; rate=0; generation++;
             bk_bt_gap_set_visibility(BK_BT_NON_CONNECTABLE,BK_BT_NON_DISCOVERABLE);
             pc_log("A2DP / CLOSED");
         }
@@ -99,6 +108,7 @@ static void a2dp(bk_a2dp_cb_event_t event,bk_a2dp_cb_param_t *p)
         rate=p->audio_cfg.mcc.type==0?p->audio_cfg.mcc.cie.sbc_codec.sample_rate:0;
         break;
     case BK_A2DP_AUDIO_STATE_EVT:
+        generation++;
         streaming=allowed && p->audio_state.state==BK_A2DP_AUDIO_STATE_STARTED;
         break;
     default: break;
@@ -153,11 +163,13 @@ int rm_speaker_toggle(void)
     if (init!=3) return PC_IO;
     if (allowed || connected) {
         allowed=streaming=false;
+        generation++;
         int e=bk_bt_gap_set_visibility(BK_BT_NON_CONNECTABLE,BK_BT_NON_DISCOVERABLE);
         if (connected && bk_bt_a2dp_sink_disconnect(peer)) e=PC_IO;
         return e;
     }
     if (running) return PC_INVALID;
+    packets=frames=loss=0;
     opened=pc_now(); allowed=true;
     if (bk_bt_gap_set_visibility(BK_BT_CONNECTABLE,BK_BT_DISCOVERABLE)) {
         allowed=false;
@@ -172,4 +184,15 @@ void rm_speaker_stats(void)
     snprintf(text,sizeof text,"A2DP / INIT %u MODE %u / %u HZ / PACKETS %u FRAMES %u DROPS %u PEAK %u",
         (unsigned)init,rm_speaker_state(),(unsigned)rate,(unsigned)packets,(unsigned)frames,(unsigned)loss,rm_peak());
     pc_log(text);
+}
+
+/* Poll from the application task. The decoder releases the hardware before
+ * clearing running, so state zero is the handoff point for voice output. */
+unsigned rm_speaker_rate(void) { return rate; }
+unsigned rm_speaker_frames(void) { return frames; }
+unsigned rm_speaker_drops(void) { return loss; }
+unsigned rm_speaker_seconds(void)
+{
+    unsigned elapsed=pc_now()-opened;
+    return allowed && !connected && elapsed<120000 ? (120000-elapsed+999)/1000 : 0;
 }
