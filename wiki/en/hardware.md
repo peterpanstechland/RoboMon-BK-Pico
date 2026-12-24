@@ -36,7 +36,7 @@ J11 is a rear horizontal PH2.0 connector. **1 is BAT_P and 2 is GND**. Pads 3 an
 
 - Diagnostics read VCELL and SOC from U5 on P12/P13 at 7-bit address `0x62`. P30 signals a low level. The cell profile is uncalibrated. A reading alone cannot establish pack presence.
 - P18/P19 read STAT1/STAT2 respectively. `10` charging, `11` done or inactive, `01` temporary fault, `00` latched fault. Investigate faults before attaching a cell.
-- LCD1 reads the **PicoCalc STM32** for the upper-right indicator. The carrier can return zero with no cell. The UI uses `--` for uncertainty.
+- PC2 reads the **PicoCalc STM32** for the upper-right indicator. A failed read shows two dashes. A reported 0% alone does not prove that a cell is installed.
 
 ## Assembly and CAD review
 

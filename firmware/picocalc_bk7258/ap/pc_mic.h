@@ -15,3 +15,9 @@ int pc_mic_record(int16_t *clips, size_t samples, Meter meters[2], const _Atomic
 
 /* Erase a mutable buffer before returning it to the PSRAM allocator. */
 void pc_mic_clear(void *ptr, size_t bytes);
+
+/* Single owner. Read interleaved LR, one 20 ms pair per successful call.
+ * 1 = block, 0 = not ready, negative = hardware fault. */
+int pc_mic_open(void);
+int pc_mic_poll(int16_t *lr, size_t count);
+void pc_mic_close(void);

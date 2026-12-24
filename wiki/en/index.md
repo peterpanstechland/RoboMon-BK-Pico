@@ -6,9 +6,9 @@
 
 **[PicoCalc drivers](picocalc.md)** · [Quick start](picocalc/start.md) · [Display](picocalc/display.md) · [Keys](picocalc/keyboard.md) · [Battery](picocalc/battery.md) · [Speakers](picocalc/speakers.md) · [Mics](picocalc/microphones.md)
 
-![Offline home screen](../../assets/idle.png) ![Caption example](../../assets/subtitle-demo.png)
+![Offline home screen](../../assets/xz-pc2-home.png) ![Settings example](../../assets/xz-pc2-settings.png)
 
-These are desktop renders of the LCD1 drawing code. Battery, volume and captions are sample values. The first board displayed the idle panel and responded to V/B. Live captions still need a server test.
+PC2 desktop renders use sample values. F2 replays both microphones, F3 tests carrier speakers, F4 opens settings and F9 opens Wi-Fi setup.
 
 ## Pick a starting point
 
@@ -17,13 +17,13 @@ These are desktop renders of the LCD1 drawing code. Battery, volume and captions
 | Fresh assembly | [First power](hardware.md) → [pin diagram](pinout.md) | VSYS present, stable 3V3 and boot output |
 | Computer only | [SDK and host tests](build.md) | Mapping, buses, gauge and 14 UI states pass |
 | Factory PicoCalc | [Carrier diagnostics](picocalc.md) → [audio and radio](wireless.md) | Check color bars, key codes, BAT and the built-in speakers |
-| Voice terminal | [XiaoZhi LCD1](xiaozhi.md) → [bench checks](validation.md) | Start with local playback, then try a controlled server |
+| Voice terminal | [XiaoZhi PC2](xiaozhi.md) → [bench checks](validation.md) | Start with local playback, then try a controlled server |
 
 ## Choose one application
 
 The **speaker example** accepts `ap_cmd spk`. P tests each side, V replays both microphone takes and the wheel adjusts analog volume.
 
-The **diagnostic app** accepts `ap_cmd robo`. It exercises carrier peripherals, Wi-Fi, a BLE status service and a Classic Bluetooth speaker. **XiaoZhi LCD1** accepts `ap_cmd xz`. It reuses the buses and audio code, disables Bluetooth on the application CPU and adds a Chinese UI, dual-mic capture and voice sessions. Build them separately. Keep a restorable backup before switching.
+The **diagnostic app** accepts `ap_cmd robo`. It exercises carrier peripherals, Wi-Fi, a BLE status service and a Classic Bluetooth speaker. **XiaoZhi PC2** accepts `ap_cmd xz`. It reuses the buses and audio code, disables Bluetooth on the application CPU and adds a Chinese UI, dual-mic capture and voice sessions. Build them separately. Keep a restorable backup before switching.
 
 Use one supply for initial tests. Check orientation, header height, antenna clearance and tail length first. The shared hole pattern does not establish enclosure, electrical or binary compatibility with a Raspberry Pi Pico.
 
@@ -40,5 +40,5 @@ Evidence covers one engineering sample. Battery qualification, thermals, product
 - [03 · Build, flash and recover](build.md) · Pin the SDK, run host tests, distinguish full and application images and verify readback.
 - [04 · PicoCalc](picocalc.md) · Check SPI and I²C with color bars and key events, then test storage and audio.
 - [05 · Audio, Bluetooth and Wi-Fi](wireless.md) · Follow the signal from a local tone to phone audio, read GATT status and test Wi-Fi.
-- [06 · XiaoZhi LCD1 and barge-in](xiaozhi.md) · Exercise offline playback, captions, echo cancellation, speech gating and the LAN protocol.
+- [06 · XiaoZhi PC2 on PicoCalc](xiaozhi.md) · Exercise offline playback, captions, echo cancellation, speech gating and the LAN protocol.
 - [07 · Bench notes and troubleshooting](validation.md) · First-board power faults, display measurements, audio clocks and a retest checklist.

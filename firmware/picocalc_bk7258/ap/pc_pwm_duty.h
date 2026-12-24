@@ -29,3 +29,11 @@ static inline uint16_t pc_compare(const int16_t *pcm, unsigned n, unsigned i, un
     int v = x * (int)level * SPK_CENTER;
     return SPK_CENTER - (v + (v < 0 ? -65536 : 65536)) / 131072;
 }
+
+static inline uint16_t pc_live_compare(int16_t sample, unsigned volume)
+{
+    int x = sample;
+    x = x > 29696 ? 29696 : x < -29696 ? -29696 : x;
+    int v = x * (int)volume * SPK_CENTER;
+    return SPK_CENTER - (v + (v < 0 ? -409600 : 409600)) / 819200;
+}

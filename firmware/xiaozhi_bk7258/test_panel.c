@@ -2,8 +2,53 @@
 #include <assert.h>
 #include "panel_draw.h"
 static uint16_t fb[320*320];
+static void snapshot(const char *suffix)
+{
+    PanelView v={UI_OFF,0,68,0,12,0,200,0,NULL};
+    draw_panel(fb,&v);
+    char file[64];
+    snprintf(file,sizeof file,"ui-%s.rgb565",suffix);
+    FILE *f=fopen(file,"wb");
+    assert(f && fwrite(fb,2,320*320,f)==320*320);
+    fclose(f);
+}
 int main(void)
 {
+    NetworkView mock={.state=NW_LIST,.saved=true,.count=7,.ssid="RoboMon Studio"};
+    panel_net=&mock;
+    panel_prefs=XZ_DEFAULTS;
+    panel_link="WS";
+    for (unsigned i=0;i<mock.count;i++) {
+        snprintf(mock.list[i].name,33,"Studio network %u",i+1);
+        mock.list[i].rssi=-32-6*i;
+        mock.list[i].auth=i!=4;
+    }
+    snapshot("home");
+    menu.page=SETUP;
+    snapshot("settings");
+    menu.page=WIFI_MENU;
+    snapshot("wifi");
+    menu.page=ACCESS_POINTS;
+    snapshot("list");
+    menu.page=NAME_EDIT;
+    snapshot("ssid");
+    menu.page=KEY_EDIT;
+    strcpy(menu.name,"Studio network 1");
+    menu.typed=10;
+    menu.secure=true;
+    snapshot("key");
+    menu.page=CONFIRM_FORGET;
+    snapshot("forget");
+    menu.page=PROGRESS;
+    mock.state=NW_PHONE;
+    strcpy(mock.secret,"TESTONLY2345");
+    strcpy(mock.ap,"Xiaozhi-DEMO");
+    mock.seconds=180;
+    snapshot("phone");
+    mock.state=NW_UP;
+    strcpy(mock.ip,"192.168.10.137");
+    snapshot("joined");
+    menu.page=HOME;
     for(int m=0;m<UI_COUNT;m++){
         PanelView v={m,m<=UI_JOIN?0:2,42,0,25,645,950,0,NULL};
         if(m==UI_SPEAK)v.caption="你好，我是小智。今天想聊些什么？";

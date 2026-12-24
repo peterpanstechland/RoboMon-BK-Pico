@@ -17,7 +17,7 @@ Expect [SDK revision](https://github.com/bekencorp/bk_avdk_smp/commit/c3b560f3b9
 
 ## 2 · Check the port without a board
 
-LCD1 uses a [Noto Sans SC variable font](https://fonts.google.com/noto/specimen/Noto+Sans+SC). Set `XZ_CJK_FONT` to the variable TTF if it differs from the Windows default below. Ensure `gcc` targets the host.
+PC2 uses a [Noto Sans SC variable font](https://fonts.google.com/noto/specimen/Noto+Sans+SC). Set `XZ_CJK_FONT` to the variable TTF if it differs from the Windows default below. Ensure `gcc` targets the host.
 
 ~~~sh
 python -X utf8 firmware/picocalc_bk7258/verify.py
@@ -41,9 +41,9 @@ python firmware/picocalc_bk7258/build_windows.py ../bk_avdk_smp --toolchain C:/b
 python firmware/xiaozhi_bk7258/build.py ../bk_avdk_smp C:/bk/arm/bin C:/bk/work-xz
 ~~~
 
-Append `stage` to the LCD1 command for project and font preparation alone. [build.py](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/xiaozhi_bk7258/build.py) extracts bus, audio and glyph code using function boundaries. Review generated `port.inc`, `rx.inc` and `ascii.inc` after renames. The full sequence is pre, apinit, ap, cpinit, cp, package. Review `package/build_summary.txt`, the partition map and the linker map. Resolve `aec_proc` from `libaec_v3.a`.
+Append stage to prepare the application only. The script stages port.inc, ascii.inc, portal_page.inc and the Chinese font. PC2 compiles the PicoCalc ADC and PWM drivers directly. The full sequence is pre, apinit, ap, cpinit, cp and package. Check the partition table and confirm that aec_proc resolves from libaec_v3.a in the link map.
 
-**Reproduction status.** The Windows scripts target Arm GNU 10.3-2021.10. The earlier running LCD1 build used GCC 13.3 with local fixes for Thumb function types in rfft, `-mgeneral-regs-only` on `interrupt.c`, warning flags and Windows file utilities. This publication was checked through project generation and host tests. A clean cross-build, packaging and hardware run of this export remain outstanding.
+PC2 was built and packaged on Windows with Arm GNU 10.3-2021.10. One EVT R1 passed application programming, full readback and startup. Earlier LCD1 builds used a different toolchain. Determine the image length from the current package.
 
 ## 4 · Back up, program and verify
 

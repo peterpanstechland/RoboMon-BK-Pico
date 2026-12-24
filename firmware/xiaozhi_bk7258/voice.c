@@ -6,6 +6,9 @@
 #include <bk_websocket_client.h>
 #include "bk_ef.h"
 #include "portal.h"
+#include "pc_mic.h"
+#include "pc_speaker.h"
+#include "pc_voice_gain.h"
 #include <components/netif.h>
 #include <components/webclient.h>
 #include <driver/trng.h>
@@ -34,6 +37,9 @@ static unsigned hold_h,hold_t,play_seq,drain_at;
 static int speaking,listening,heard,draining,primed,conceal,decoded_since_reset,hold_dropped,down_rate=16000;
 static void hold_clear(int reset_seq);
 static Gate gate;
+#ifndef XZ_TEST
+static bool conversation;
+#endif
 
 #ifdef XZ_TEST
 static unsigned waiting_at,ui_level;
@@ -94,6 +100,11 @@ static void stop_audio(void)
 {
     waiting_at=ui_level=0;
     duplex_end();
+#ifndef XZ_TEST
+    ui_left = ui_right = 0;
+    pc_mic_clear(history, sizeof history);
+    pc_mic_clear(up, sizeof up);
+#endif
     speaking=listening=heard=draining=primed=0;
     drain_at=0;
     pos=total=valid=used=cursor=0;
@@ -112,6 +123,9 @@ static int listen_now(void)
     } else if (duplex_begin()) return -1;
     if (control("\"type\":\"listen\",\"state\":\"start\",\"mode\":\"auto\"")) return -1;
     listening=1;
+#ifndef XZ_TEST
+    conversation = true;
+#endif
     waiting_at=0;
     ui_text("");
     heard=cut;
@@ -144,7 +158,12 @@ static int tick(void)
     unsigned level;
     int16_t *frame=history[cursor];
     int speech=capture_tick(frame,&level);
-    if (speech<0) return 0;
+    if (speech < -1) return -1;
+    if (speech < 0) return 0;
+#ifndef XZ_TEST
+    ui_left = mic_level(0);
+    ui_right = mic_level(1);
+#endif
     ui_level=level;
     cursor=(cursor+1)%PRE;
     if (valid<PRE) valid++;
@@ -247,11 +266,14 @@ static int begin_auto_listen(void)
     hold_clear(0);
     speaking=draining=primed=0;
     drain_at=0;
-    pos=total=0;
+    pos=total=valid=cursor=0;
     gate=(Gate){0};
     opus_encoder_ctl(enc,OPUS_RESET_STATE);
     if (!sid[0] || control("\"type\":\"listen\",\"state\":\"start\",\"mode\":\"auto\"")) return -1;
     listening=1;
+#ifndef XZ_TEST
+    conversation = true;
+#endif
     waiting_at=0;
     ui_text("");
     heard=0;
@@ -288,12 +310,15 @@ static int receive(Packet *p)
     } else if (!strcmp(type,"stt") && sid[0]) {
         ui_text(field(j,"text"));
     } else if (!strcmp(type,"tts") && sid[0]) {
+#ifndef XZ_TEST
+        if (!conversation) { cJSON_Delete(j); return 0; }
+#endif
         if (!strcmp(state,"start") && !speaking && !listening) {
             stop_audio();
             gate=(Gate){0};
             opus_decoder_ctl(dec,OPUS_RESET_STATE);
             decoded_since_reset=0;
-            if (duplex_begin()) rc=-1;
+            if (duplex_begin() || render_begin()) rc=-1;
             else {
                 speaking=1;
                 /* The host test feeds one packet at a time and expects it to play.
@@ -328,61 +353,75 @@ static void offline(void)
     hold_clear(1);
     ui_text("");
     sid[0]=0;
+#ifndef XZ_TEST
+    conversation = false;
+#endif
     tail=head;
     pc_log("OFFLINE");
 }
 #ifndef XZ_TEST
-/* Record locally, then play the clip while monitoring the two ADC channels.
- * No connection or uploads. Keep the same VAD and gate as online playback. */
-static int acoustic_test(void)
+/* Offline only. Same fixed-length dual recording and G2 playback as SPK 1.3. */
+static void local_ready(void) { ui_mode = UI_REC; }
+
+static int local_play(int16_t *clip, unsigned n, unsigned route)
 {
-    enum { COUNT=150 };
-    int16_t *clip=psram_malloc(COUNT*N*sizeof(int16_t));
-    if (!clip) return -1;
-    Gate g={0};
-    int rc=-1;
-    unsigned peak=0,voices=0;
-    ui_cancel=0;
-    ui_mode=UI_REC;
-    if (duplex_begin()) goto done;
-    pc_log("LOCAL / SAY A SENTENCE / 3 SEC");
-    for (int i=0;i<2*COUNT;i++) {
-        unsigned t=pc_now(),level;
-        int v;
-        int16_t *dst=i<COUNT ? clip+i*N : history[0];
-        while ((v=capture_tick(dst,&level))<0) {
-            if (pc_now()-t>300) goto done;
-            pc_ms(1);
-        }
-        ui_level=level;
-        if(ui_cancel){rc=0;goto done;}
-        if (i<COUNT) { memcpy(dst,capture_mono(),N*sizeof(int16_t)); continue; }
-        if (i==COUNT){ui_mode=UI_PLAY;pc_log("LOCAL / PLAYBACK");}
-        if (level>peak) peak=level;
-        voices+=v;
-        if (interrupt_voice(&g,capture_local(),level,threshold)) {
-            mute_now();
-            BK_LOGI("XZ","LOCAL / CUT %d ms\r\n",(i-COUNT)*20);
-            break;
-        }
-        if (render_tick(clip+(i-COUNT)*N)) goto done;
+    pc_spk_stats stats;
+    unsigned vol = ui_volume;
+    for (unsigned i = 0; i < n; ++i)
+        clip[i] = (int16_t)((int)clip[i] * (int)vol / 25);
+    return pc_spk_play(clip, n, route, 4, &ui_cancel, &stats);
+}
+
+static int acoustic_test(int meters_only)
+{
+    int16_t *clips = pc_frame_alloc(2 * SAMPLES * sizeof *clips);
+    Meter meters[2] = {0};
+    if (!clips) return -1;
+    ui_cancel = false;
+    ui_left = ui_right = ui_channel = 0;
+    ui_mode = UI_MIC;
+    int rc = pc_mic_record(clips, 2 * SAMPLES, meters, &ui_cancel, local_ready);
+    if (!rc) {
+        ui_left = overall(meters);
+        ui_right = overall(meters + 1);
+        BK_LOGI("XZ", "CH1 RMS %u CH2 RMS %u\r\n", ui_left, ui_right);
     }
-    pc_ms(22);
-    BK_LOGI("XZ","LOCAL / MAX AVG %u VAD FRAMES %u\r\n",peak,voices);
-    rc=0;
-done:
-    ui_level=0;
-    duplex_end();
-    memset(clip,0,COUNT*N*sizeof(int16_t));
-    psram_free(clip);
-    return rc;
+    for (unsigned i = 0; !meters_only && !rc && !ui_cancel && i < 2; ++i) {
+        int16_t *clip = clips + i * SAMPLES;
+        ui_channel = i + 1;
+        ui_mode = UI_PLAY;
+        speech_shape(clip, meters + i, ui_profile);
+        rc = local_play(clip, SAMPLES, PC_BOTH);
+    }
+    pc_mic_clear(clips, 2 * SAMPLES * sizeof *clips);
+    pc_frame_free(clips);
+    pc_mic_clear(meters, sizeof meters);
+    ui_channel = 0;
+    return rc == 14 ? 0 : rc;
+}
+
+static int speaker_test(void)
+{
+    int16_t clip[3840];
+    int rc = 0;
+    ui_cancel = false;
+    ui_mode = UI_TONE;
+    for (unsigned route = PC_LEFT; !rc && route <= PC_RIGHT; ++route) {
+        ui_channel = route;
+        for (unsigned i = 0; i < 3840; ++i)
+            clip[i] = (int16_t)edge_scale(burst_pcm(i)*3, i, 3840);
+        rc = local_play(clip, 3840, route);
+        pc_ms(90);
+    }
+    ui_channel = 0;
+    BK_LOGI("XZ","PC2 LR RC %d\r\n",rc);
+    return rc == 14 ? 0 : rc;
 }
 #define XZ_OTA_DEFAULT "https://api.tenclass.net/xiaozhi/ota/"
-static char sta_ssid[33],sta_key[64],ota_url[180],ws_url[200],ws_token[420];
+static char ota_url[180],ws_url[200],ws_token[420];
 static char client_id[40],device_id[24],act_code[8];
-static int boot_try,portal_wanted,portal_scanned,ota_ready,act_wait,fw_logged;
-static unsigned boot_until,ota_next;
-static void wipe_mem(char *p,unsigned n){volatile char *q=p;while(n--)*q++=0;}
+static int ota_ready,act_wait,fw_logged;
+static unsigned ota_next;
 static void pin_text(const char *s)
 {
     ui_pin=s && *s;
@@ -514,7 +553,7 @@ static int ota_check(void)
         act_wait=1;
         snprintf(line,sizeof line,"验证码 %s",act_code);
         pin_text(line);
-        pc_log(line);
+        pc_log("ACTIVATION / SEE LCD");
         return 1;
     }
     if (use_mqtt) {
@@ -569,33 +608,100 @@ static void load_identity(void)
     snprintf(device_id,sizeof device_id,"%02x:%02x:%02x:%02x:%02x:%02x",
         m[0],m[1],m[2],m[3],m[4],m[5]);
 }
-static void open_portal(void)
+#include "network.h"
+
+static Preferences old_prefs;
+static unsigned save_due;
+static void load_settings(void)
 {
-    /* Scan before the hotspot exists. A scan while it is beaconing takes the
-     * radio off channel and phones fail to join. */
-    if (rm_ap_count()<0) return;
-    if (!portal_scanned) {
-        portal_scanned=1;
-        if (!rm_scan()) return;
+    Preferences p = {0};
+    if (bk_get_env_enhance("xz_ui_v2", &p, sizeof p) != sizeof p || !valid_prefs(p)) {
+        p = XZ_DEFAULTS;
+        char barge[4];
+        env_get("xz_barge",barge,sizeof barge);
+        if (barge[0] >= '0' && barge[0] <= '2' && !barge[1]) p.barge = barge[0]-'0';
     }
-    char name[20],line[96];
-    if (xz_portal_start(name,sizeof name)) return;
-    snprintf(line,sizeof line,"手机连接热点 %s，浏览器访问 http://192.168.4.1",name);
-    pin_text(line);
-    pc_log(line);
+    old_prefs = p;
+    rm_volume(p.volume);
+    ui_volume = p.volume;
+    ui_profile = p.profile;
+    barge_set(p.barge);
+    ui_follow = p.follow;
+    ui_light = p.lcd;
+    ui_kbd = p.keys;
 }
+
+static void save_settings(void)
+{
+    Preferences p = {2,ui_volume,ui_profile,barge_get(),ui_follow,ui_light,ui_kbd};
+    static Preferences pending;
+    if (!valid_prefs(p)) return;
+    if (memcmp(&pending,&p,sizeof p)) {
+        pending = p;
+        save_due = pc_now() + 1500;
+    }
+    if (speaking || listening || !memcmp(&old_prefs,&p,sizeof p) ||
+        !expired(pc_now(),save_due)) return;
+    if (bk_set_env_enhance("xz_ui_v2",&p,sizeof p) == EF_NO_ERR && bk_save_env()==EF_NO_ERR) {
+        old_prefs = p;
+        ui_store_error = 0;
+    } else {
+        save_due = pc_now() + 15000;
+        ui_store_error = 1;
+    }
+}
+
 static void cli_xz(char *out,int size,int argc,char **argv)
 {
     Command c={0};
     if (argc<2 || argc>4 || strlen(argv[1])>=sizeof c.op ||
         (argc>2 && strlen(argv[2])>=sizeof c.param) || (argc>3 && strlen(argv[3])>=sizeof c.key)) return;
+    /* Credential entry belongs to the LCD and the protected phone page. */
+    if (!strcmp(argv[1],"wifi") || !strcmp(argv[1],"forget")) return;
     strcpy(c.op,argv[1]);
     if (argc>2) strcpy(c.param,argv[2]);
     if (argc>3) strcpy(c.key,argv[3]);
     if (rtos_push_to_queue(&commands,&c,0)) pc_log("BUSY");
 }
+/* No recording, file, network traffic or generated sound. Exercise live
+ * AEC with 30 frames of digital silence and report only timing/counters. */
+static int pipeline_check(void)
+{
+    static const int16_t zero[N];
+    int16_t discarded[N];
+    unsigned level = 0, frames = 0, sent = 0;
+    if (busy || connected || speaking || listening || network.state == NW_PHONE)
+        return 0;
+    int rc = duplex_begin();
+    if (!rc) rc = render_begin();
+    unsigned start = pc_now();
+    while (!rc && frames < 30 && pc_now()-start < 1250) {
+        int speech = capture_tick(discarded,&level);
+        if (speech == -1) { pc_ms(1); continue; }
+        if (speech < 0) { rc = 21; break; }
+        ++frames;
+        int result = render_play(zero);
+        if (result < 0) rc = 22;
+        if (result == 0) ++sent;
+    }
+    unsigned ms = pc_now()-start;
+    if (!rc && (frames != 30 || sent < 22 || ms < 520 || ms > 760)) rc = 23;
+    duplex_end();
+    pc_mic_clear(discarded,sizeof discarded);
+    BK_LOGI("XZ","PC2 PIPE FRAMES %u PUSH %u MS %u RC %d\r\n",frames,sent,ms,rc);
+    return rc;
+}
+
 static int command(Command *c)
 {
+    if (net_command(c)) return 0;
+    if (!strcmp(c->op,"pipe")) return pipeline_check();
+    if (!strcmp(c->op,"status")) {
+        BK_LOGI("XZ","PC2 NET %u COUNT %u LINK %u VOL %d PROFILE %u GATE %d FOLLOW %u\r\n",
+                network.state, network.count, rm_wifi_state(), ui_volume, ui_profile,
+                barge_get(), ui_follow);
+        return 0;
+    }
     if (!strcmp(c->op,"lcd")) { ui_report(); return 0; }
     if (!strcmp(c->op,"up") || !strcmp(c->op,"down") || !strcmp(c->op,"vol")) {
         int n=ui_volume;
@@ -611,46 +717,22 @@ static int command(Command *c)
         return 0;
     }
     if (!strcmp(c->op,"barge")) {
-        if (c->param[0]<'0' || c->param[0]>'2' || c->param[1]) return 0;
+        if (c->param[0]<'0' || c->param[0]>'3' || c->param[1]) return 0;
         barge_set(c->param[0]-'0');
-        env_put("xz_barge",c->param);
         return 0;
     }
+    if (!strcmp(c->op,"finish") && listening) return end_turn();
     if (!strcmp(c->op,"stop")) {
-        if (listening) return end_turn();
+        conversation = false;
         hold_clear(0);
         stop_audio();
         return sid[0]?control("\"type\":\"abort\""):0;
     }
     if (!strcmp(c->op,"talk") && !speaking && !listening && sid[0]) return listen_now();
-    if (!strcmp(c->op,"config")) {
-        if (speaking || listening) { pc_log("BUSY"); return 0; }
-        if (xz_portal_running()) { pc_log("PORTAL / ALREADY UP"); return 0; }
-        boot_try=0;
-        ota_ready=0;
-        act_wait=0;
-        ws_url[0]=0;
-        portal_wanted=1;
-        portal_scanned=0;
-        ota_next=0;
-        if (xz_mqtt_wanted() || xz_mqtt_up()) {
-            xz_mqtt_stop();
-            xz_mqtt_forget();
-        } else if (busy) websocket_client_destroy(ws);
-        rm_leave();
-        wipe_mem(sta_key,sizeof sta_key);
-        return 0;
-    }
-    if (speaking || listening) { pc_log("BUSY"); return 0; }
-    if (!strcmp(c->op,"check") && !busy) return acoustic_test();
-    if (!strcmp(c->op,"tone")) {ui_mode=UI_TONE;return rm_tone();}
-    if (!strcmp(c->op,"mic")) {
-        ui_mode=UI_MIC;
-        unsigned p[2]={0};
-        int rc=rm_mic(p);
-        BK_LOGI("XZ","MIC1 %u MIC2 %u\r\n",p[0],p[1]);
-        return rc;
-    }
+    if (speaking || listening || waiting_at) { pc_log("BUSY"); return 0; }
+    if (!strcmp(c->op,"check") || !strcmp(c->op,"mic"))
+        return acoustic_test(!strcmp(c->op,"mic"));
+    if (!strcmp(c->op,"tone")) return speaker_test();
     unsigned val=strtoul(c->param,NULL,10);
     if (!strcmp(c->op,"delay") && val<1000) echo_delay(val);
     else if (!strcmp(c->op,"gate") && val && val<32768) threshold=val;
@@ -672,28 +754,16 @@ static void worker(void *arg)
     dec=psram_malloc(opus_decoder_get_size(1));
     if (!queue || !enc || !dec || output(RM_AMP,false) || duplex_init() ||
         opus_encoder_init(enc,16000,1,OPUS_APPLICATION_VOIP) || opus_decoder_init(dec,16000,1) ||
-        rtos_init_queue(&commands,"xz",sizeof(Command),3) || cli_register_command(&cmd)) {
+        rtos_init_queue(&commands,"xz",sizeof(Command),5) || cli_register_command(&cmd)) {
         pc_log("INIT FAILED"); return;
     }
     rm_radio_init();
+    load_settings();
     ui_start();
-    pc_log("BK Pico / xz ready");
-    pc_log("HOTSPOT / OTA / F1 TALK / F4 SET");
+    pc_log("BK Pico / xz ready / PC2");
+    pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();
-    env_get("wifi_ssid",sta_ssid,sizeof sta_ssid);
-    env_get("wifi_key",sta_key,sizeof sta_key);
-    env_get("ota_url",ota_url,sizeof ota_url);
-    if (strncmp(ota_url,"https://",8)) ota_url[0]=0;
-    {
-        char barge[4];
-        env_get("xz_barge",barge,sizeof barge);
-        if (barge[0]>='0' && barge[0]<='2' && !barge[1]) barge_set(barge[0]-'0');
-    }
-    if (sta_ssid[0]) {
-        boot_try=1;
-        boot_until=pc_now()+30000;
-        if (rm_join(sta_ssid,sta_key)) boot_try=2;
-    } else portal_wanted=1;
+    network_init();
     int online=0;
     unsigned reopen_at=0;
     for (;;) {
@@ -701,53 +771,17 @@ static void worker(void *arg)
         rm_radio_poll();
         unsigned link=rm_wifi_state();
         uint32_t now=pc_now();
-        if (xz_portal_drive(link,now)) {
-            char ota[180];
-            xz_portal_creds(sta_ssid,sizeof sta_ssid,sta_key,sizeof sta_key,ota,sizeof ota);
-            env_put("wifi_ssid",sta_ssid);
-            env_put("wifi_key",sta_key);
-            if (ota[0]) snprintf(ota_url,sizeof ota_url,"%s",ota);
-            else ota_url[0]=0;
-            env_put("ota_url",ota_url);
-            wipe_mem(sta_key,sizeof sta_key);
-            wipe_mem(ota,sizeof ota);
-            ota_ready=0;
-            act_wait=0;
-            ws_url[0]=0;
-            pc_log("WIFI / SAVED");
-        }
-        if (xz_portal_release()) {
-            xz_portal_stop();
-            if (!act_wait) pin_text("");
-        }
-        if (boot_try && !xz_portal_running()) {
-            if (link==RM_WIFI_UP) { boot_try=0; wipe_mem(sta_key,sizeof sta_key); }
-            else if (link==RM_WIFI_FAIL || now>=boot_until) {
-                if (boot_try==1 && sta_ssid[0] && !rm_join(sta_ssid,sta_key)) {
-                    boot_try=2;
-                    boot_until=now+30000;
-                } else {
-                    boot_try=0;
-                    wipe_mem(sta_key,sizeof sta_key);
-                    portal_wanted=1;
-                    portal_scanned=0;
-                }
-            }
-        }
-        if (portal_wanted && !xz_portal_running() && now>=ota_next) {
-            open_portal();
-            if (xz_portal_running()) portal_wanted=0;
-            else ota_next=now+3000;
-        }
-        if (link==RM_WIFI_UP && !boot_try && !xz_portal_running() && !ota_ready && !busy && !sid[0] &&
-            now>=ota_next) {
+        network_poll(link,now);
+        save_settings();
+        if (link==RM_WIFI_UP && network.state==NW_UP && !ota_ready && !busy && !sid[0] &&
+            (!ota_next || expired(now,ota_next))) {
             int st=ota_check();
-            ota_next=now+(st==1?5000:8000);
+            ota_next=pc_now()+(st==1?5000:8000);
             if (!st) ota_ready=1;
         }
-        if (link==RM_WIFI_UP && ota_ready && !xz_portal_running() && !busy && !sid[0]) {
+        if (link==RM_WIFI_UP && network.state==NW_UP && ota_ready && !xz_portal_running() && !busy && !sid[0]) {
             if (!reopen_at) reopen_at=now+2000;
-            else if (now>=reopen_at) {
+            else if (expired(now,reopen_at)) {
                 reopen_at=now+8000;
                 if (xz_mqtt_wanted()) xz_mqtt_start();
                 else connect_ws();
@@ -768,7 +802,7 @@ static void worker(void *arg)
         Command c;
         if (!rtos_pop_from_queue(&commands,&c,0)) {
             int rc=command(&c);
-            memset(&c,0,sizeof c);
+            scrub(&c,sizeof c);
             if (rc) goto fail;
         }
         if (atomic_exchange(&overflow,0)) goto fail;
@@ -799,16 +833,18 @@ static void worker(void *arg)
             if (hold_take()) goto fail;
         }
         if (draining && drain_at && pc_now()-drain_at>1500) {
-            mute_now();
-            if (begin_auto_listen()) goto fail;
+            if (ui_follow) { if (begin_auto_listen()) goto fail; }
+            else { conversation=false; stop_audio(); }
         } else if (draining && speaking && pos==total && !conceal && !hold_count() &&
                    render_drained()) {
-            if (begin_auto_listen()) goto fail;
+            if (ui_follow) { if (begin_auto_listen()) goto fail; }
+            else { conversation=false; stop_audio(); }
         }
         if ((speaking || listening) && (pc_now()-started>90000 || tick())) goto fail;
         ui_state();
         continue;
 fail:
+        conversation=false;
         stop_audio();
         hold_clear(0);
         error_at=pc_now();

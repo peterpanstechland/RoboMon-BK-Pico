@@ -6,9 +6,9 @@
 
 一块用 Pico 排针连接原厂 ClockworkPi PicoCalc 的双麦语音开发板。原装键盘、320 × 320 屏、J9 喇叭和板上 USB-C 串口分开调试。板长 72 mm，先核对机械空间和电源方向。
 
-![LCD1 idle preview](assets/idle.png) ![LCD1 caption preview](assets/subtitle-demo.png)
+![PC2 standby](assets/xz-pc2-home.png) ![PC2 settings](assets/xz-pc2-settings.png)
 
-LCD1 主机渲染预览，数值与字幕为样例。首件已确认屏幕、按键和 J9 声音。在线语音与装壳后的打断效果仍需实测。
+[小智 PC2](wiki/xiaozhi.md) 使用板载双麦和 PicoCalc 内置左右喇叭。F2 本地双麦回听，F3 试音，F4 设置，F9 配网，F1 开始对话。上图为主机绘制的示例画面。
 
 ## PicoCalc
 
@@ -23,7 +23,7 @@ LCD1 主机渲染预览，数值与字幕为样例。首件已确认屏幕、按
 - [03 · 构建、下载与恢复](wiki/build.md) · [Build, flash and recover](wiki/en/build.md)
 - [04 · PicoCalc](wiki/picocalc.md) · [PicoCalc drivers](wiki/en/picocalc.md)
 - [05 · 板载音频、蓝牙和 Wi-Fi](wiki/wireless.md) · [Audio, Bluetooth and Wi-Fi](wiki/en/wireless.md)
-- [06 · 小智 LCD1 和双麦打断](wiki/xiaozhi.md) · [XiaoZhi LCD1 and barge-in](wiki/en/xiaozhi.md)
+- [06 · 小智 PC2 语音终端](wiki/xiaozhi.md) · [XiaoZhi PC2 on PicoCalc](wiki/en/xiaozhi.md)
 - [07 · 实测记录和排障](wiki/validation.md) · [Bench notes and troubleshooting](wiki/en/validation.md)
 
 ## 源码和数据 · Source and data

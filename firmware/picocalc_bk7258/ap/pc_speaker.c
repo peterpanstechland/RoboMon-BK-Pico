@@ -23,6 +23,40 @@ static _Atomic unsigned pushed, consumed;
 static unsigned total;
 static volatile unsigned starved, changes;
 static uint32_t previous;
+static bool streaming;
+enum { REF_RING = 1024, REF_MASK = REF_RING - 1 };
+static _Atomic unsigned played[REF_RING], clocked;
+static _Atomic unsigned discard, closing;
+static unsigned last_duty;
+
+static void stream_irq(void)
+{
+    unsigned i = atomic_load_explicit(&consumed, memory_order_relaxed);
+    unsigned w = atomic_load_explicit(&pushed, memory_order_acquire);
+    if (atomic_load_explicit(&discard, memory_order_acquire)) {
+        atomic_store_explicit(&consumed, w, memory_order_release);
+        atomic_store_explicit(&discard, 0, memory_order_release);
+        i = w;
+    }
+    unsigned duty = SPK_CENTER;
+    if (i != w) {
+        duty = fifo[i & MASK];
+        atomic_store_explicit(&consumed, i + 1, memory_order_release);
+    } else if (atomic_load_explicit(&closing, memory_order_relaxed)) {
+        duty = last_duty;
+    } else {
+        /* Short decay on a gap. Do not restart PWM between Opus packets. */
+        int diff = (int)last_duty - SPK_CENTER;
+        duty = SPK_CENTER + diff * 15 / 16;
+    }
+    last_duty = duty;
+    pwm_ll_set_ccr4_value(UNIT, duty);
+    unsigned p = atomic_load_explicit(&clocked, memory_order_relaxed);
+    atomic_store_explicit(&played[p & REF_MASK], p < SPK_RAMP ? SPK_CENTER : duty,
+                          memory_order_relaxed);
+    atomic_store_explicit(&clocked, p + 1, memory_order_release);
+}
+
 
 /* Producer stages all PSRAM reads and scaling in thread context. TIM2
  * owns a single compare sequence shared by PWM2 and PWM3. Change only
@@ -30,6 +64,10 @@ static uint32_t previous;
 static void sample_irq(timer_id_t id)
 {
     (void)id;
+    if (streaming) {
+        stream_irq();
+        return;
+    }
     unsigned i = atomic_load_explicit(&consumed, memory_order_relaxed);
     if (i == total)
         return;
@@ -107,26 +145,16 @@ static void observe(pc_spk_stats *s)
     }
 }
 
-int pc_spk_play(const int16_t *pcm, unsigned n, unsigned route, unsigned level,
-                const _Atomic bool *cancel, pc_spk_stats *s)
+/* Start only after the producer has provided a complete bias ramp. */
+static int start_output(unsigned route, uint64_t *start)
 {
-    if (!s || !cancel)
-        return 40;
-    memset(s, 0, sizeof *s);
-    if (!pcm || !n || n > SPK_HZ * 10 || route < 1 || route > 3 || !level || level > 4)
-        return 40;
-    if (*cancel)
-        return 14;
     if (bk_pwm_driver_init() != BK_OK || bk_timer_driver_init() != BK_OK)
         return 41;
     if (bk_timer_get_enable_status() & (1u << SAMPLE_TIMER))
         return 42;
-    total = n + 2 * SPK_RAMP;
-    pushed = consumed = starved = changes = previous = 0;
-    refill(pcm, n, level);
     unsigned active = 0;
     int rc = 43;
-    bool running = false, checked = false;
+    bool running = false;
     const pwm_init_config_t setup = {.period_cycle = SPK_PERIOD, .duty_cycle = SPK_MIN};
     for (unsigned i = 0; i < 2; i++)
         if (route & (1u << i)) {
@@ -167,10 +195,35 @@ int pc_spk_play(const int16_t *pcm, unsigned n, unsigned route, unsigned level,
     timer_ll_set_end_count((timer_hw_t *)SOC_TIMER0_REG_BASE, SAMPLE_TIMER, SPK_QUANTUM);
     if (bk_timer_get_period(SAMPLE_TIMER) != SPK_QUANTUM)
         goto end;
-    uint64_t t = pc_microseconds();
+    *start = pc_microseconds();
     if (bk_timer_enable(SAMPLE_TIMER) != BK_OK)
         goto end;
-    rc = 0;
+    return 0;
+end:
+    if (running)
+        bk_timer_stop(SAMPLE_TIMER);
+    park(active);
+    return rc;
+}
+
+int pc_spk_play(const int16_t *pcm, unsigned n, unsigned route, unsigned level,
+                const _Atomic bool *cancel, pc_spk_stats *s)
+{
+    if (streaming || !s || !cancel)
+        return 40;
+    memset(s, 0, sizeof *s);
+    if (!pcm || !n || n > SPK_HZ * 10 || route < 1 || route > 3 || !level || level > 4)
+        return 40;
+    if (*cancel)
+        return 14;
+    total = n + 2 * SPK_RAMP;
+    pushed = consumed = starved = changes = previous = 0;
+    refill(pcm, n, level);
+    uint64_t t;
+    bool checked = false;
+    int rc = start_output(route, &t);
+    if (rc)
+        return rc;
     while (consumed < total) {
         if (*cancel) {
             rc = 14;
@@ -191,9 +244,7 @@ int pc_spk_play(const int16_t *pcm, unsigned n, unsigned route, unsigned level,
     if (!rc && (starved || changes < 100 || s->us + 5000 < total * 1000000ull / SPK_HZ ||
                 s->us > total * 1000000ull / SPK_HZ + 60000))
         rc = 47;
-end:
-    if (running)
-        bk_timer_stop(SAMPLE_TIMER);
+    bk_timer_stop(SAMPLE_TIMER);
     s->samples = consumed > SPK_RAMP ? consumed - SPK_RAMP : 0;
     if (s->samples > n)
         s->samples = n;
@@ -204,10 +255,94 @@ end:
         if (pwm_ll_get_ccr4_shad_value(UNIT) != SPK_PERIOD - SPK_MIN)
             rc = 49;
     }
-    int parked = park(active);
+    int parked = park(route);
     if (!rc)
         rc = parked;
     for (unsigned i = 0; i < RING; i++)
         ((volatile uint16_t *)fifo)[i] = 0;
     return rc;
+}
+
+/* Single producer. Open once per reply. A cut drops pending speech without
+ * discharging the coupling capacitors in the middle of a listening turn. */
+int pc_spk_open(void)
+{
+    if (streaming)
+        return 0;
+    for (unsigned i = 0; i < SPK_RAMP; ++i)
+        fifo[i] = pc_compare(NULL, 0, i, 1);
+    for (unsigned i = 0; i < REF_RING; ++i)
+        played[i] = SPK_CENTER;
+    last_duty = SPK_CENTER;
+    clocked = consumed = discard = closing = 0;
+    pushed = SPK_RAMP;
+    streaming = true;
+    uint64_t start;
+    int rc = start_output(PC_BOTH, &start);
+    if (rc)
+        streaming = false;
+    return rc;
+}
+
+unsigned pc_spk_pending(void)
+{
+    return streaming ? pushed - consumed : 0;
+}
+
+int pc_spk_push(const int16_t *src, unsigned n, unsigned volume)
+{
+    if (!streaming || !src || !n || n > RING || volume > 25)
+        return -1;
+    if (discard || pc_spk_pending() > RING - n)
+        return 1;
+    unsigned w = pushed;
+    for (unsigned i = 0; i < n; ++i)
+        fifo[(w + i) & MASK] = pc_live_compare(src[i], volume);
+    atomic_store_explicit(&pushed, w + n, memory_order_release);
+    return 0;
+}
+
+void pc_spk_reference(int16_t *dst, unsigned n)
+{
+    unsigned end = atomic_load_explicit(&clocked, memory_order_acquire);
+    for (unsigned i = 0; i < n; ++i) {
+        unsigned duty = played[(end - n + i) & REF_MASK];
+        dst[i] = streaming ? (SPK_CENTER - (int)duty) * 32768 / SPK_CENTER : 0;
+    }
+}
+
+void pc_spk_cut(void)
+{
+    if (streaming && clocked >= SPK_RAMP)
+        discard = 1;
+}
+
+void pc_spk_close(void)
+{
+    if (!streaming)
+        return;
+    /* Let the startup curve finish even if the first packet was cancelled. */
+    uint32_t t = pc_now();
+    while (clocked < SPK_RAMP && pc_now() - t < 125)
+        pc_ms(1);
+    pc_spk_cut();
+    while (discard && pc_now() - t < 140)
+        pc_ms(1);
+    pc_ms(6);
+    if (!discard) {
+        closing = 1;
+        unsigned w = pushed;
+        for (unsigned i = 0; i < SPK_RAMP; ++i)
+            fifo[(w + i) & MASK] = pc_compare(NULL, 0, SPK_RAMP + i, 1);
+        pushed = w + SPK_RAMP;
+        t = pc_now();
+        while (pc_spk_pending() && pc_now() - t < 140)
+            pc_ms(1);
+    }
+    bk_timer_stop(SAMPLE_TIMER);
+    park(PC_BOTH);
+    streaming = false;
+    memset(fifo, 0, sizeof fifo);
+    for (unsigned i = 0; i < REF_RING; ++i)
+        played[i] = 0;
 }

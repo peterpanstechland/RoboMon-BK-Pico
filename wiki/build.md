@@ -41,9 +41,9 @@ python firmware/picocalc_bk7258/build_windows.py ../bk_avdk_smp --toolchain C:/b
 python firmware/xiaozhi_bk7258/build.py ../bk_avdk_smp C:/bk/arm/bin C:/bk/work-xz
 ~~~
 
-给小智命令末尾加 `stage` 可仅准备工程和字库。[build.py](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/xiaozhi_bk7258/build.py) 还会按函数边界提取板级收发、总线和字形代码。重命名函数后检查生成的 `port.inc`、`rx.inc` 和 `ascii.inc`。完整构建依次经过 pre、apinit、ap、cpinit、cp、package。检查工作目录的 `package/build_summary.txt`、分区表和链接映射，确认 `aec_proc` 来自 `libaec_v3.a`。
+给小智命令末尾加 stage 可仅准备工程。脚本会生成 port.inc、ascii.inc、portal_page.inc 和中文字库。双麦和 PWM 驱动直接从 PicoCalc 目录编译。完整构建按 pre、apinit、ap、cpinit、cp、package 顺序执行，请检查分区表与链接映射，确认 aec_proc 来自 libaec_v3.a。
 
-**复现边界**。Windows 脚本以 Arm GNU 10.3-2021.10 为起点。历史实机 LCD1 使用 GCC 13.3 和本地构建调整，涉及 rfft 汇编的 Thumb 函数标记、`interrupt.c` 的 `-mgeneral-regs-only`、警告选项和 Windows 文件工具。本次公开版验证到工程生成和主机测试。尚未在全新环境完成交叉编译、打包及上板，不保证直接得到历史镜像。
+PC2 已用 Windows 和 Arm GNU 10.3-2021.10 完成双核编译与打包，一块 EVT R1 已完成应用分区下载、完整读回和启动检查。历史 LCD1 使用不同的工具链。不要混用旧版镜像和新版的烧录尺寸。
 
 ## 4 · 备份、写入和读回
 

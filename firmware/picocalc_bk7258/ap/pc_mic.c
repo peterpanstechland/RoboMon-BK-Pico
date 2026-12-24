@@ -78,18 +78,26 @@ static int read_block(void)
     }
 }
 
-int pc_mic_record(int16_t *clips, size_t samples, Meter m[2], const _Atomic bool *cancel,
-                  void (*on_ready)(void))
+static bool adc_open;
+
+void pc_mic_close(void)
 {
-    if (!clips || samples < 2 * SAMPLES || !m || !cancel || id < DMA_ID_MAX)
+    if (adc_open)
+        bk_aud_adc_stop();
+    stop_rx();
+    if (adc_open)
+        bk_aud_adc_deinit();
+    adc_open = false;
+    pc_mic_clear(rx, sizeof rx);
+    pc_mic_clear(pair, sizeof pair);
+}
+
+int pc_mic_open(void)
+{
+    if (adc_open || id < DMA_ID_MAX)
         return PC_INVALID;
-    if (*cancel)
-        return 14;
     uint32_t fifo = 0;
-    unsigned t = 0, ms = 0;
     int rc = 0;
-    bool init = false;
-    memset(m, 0, 2 * sizeof *m);
     pc_out(RM_AMP, false);
     aud_adc_config_t adc = DEFAULT_AUD_ADC_CONFIG();
     adc.adc_chl = AUD_ADC_CHL_LR;
@@ -100,7 +108,7 @@ int pc_mic_record(int16_t *clips, size_t samples, Meter m[2], const _Atomic bool
         rc = 1;
         goto done;
     }
-    init = true;
+    adc_open = true;
     if (bk_aud_adc_set_mic_mode(AUD_MIC_BOTH, AUD_ADC_MODE_DIFFEN) != BK_OK ||
         bk_aud_set_ana_mic0_gain(0) != BK_OK || bk_aud_set_ana_mic1_gain(0) != BK_OK) {
         rc = 4;
@@ -122,6 +130,37 @@ int pc_mic_record(int16_t *clips, size_t samples, Meter m[2], const _Atomic bool
         rc = 13;
         goto done;
     }
+    return 0;
+done:
+    pc_mic_close();
+    return rc;
+}
+
+int pc_mic_poll(int16_t *lr, size_t count)
+{
+    if (!adc_open || !lr || count < 2 * BLOCK || id >= DMA_ID_MAX)
+        return PC_INVALID;
+    unsigned fill = ring_buffer_get_fill_size(&input);
+    if (fill >= sizeof(rx) - 8 || bk_dma_get_repeat_wr_pause(id))
+        return PC_IO;
+    if (fill < sizeof pair)
+        return 0;
+    return ring_buffer_read(&input, (uint8_t *)lr, sizeof pair) == sizeof pair ? 1 : PC_IO;
+}
+
+int pc_mic_record(int16_t *clips, size_t samples, Meter m[2], const _Atomic bool *cancel,
+                  void (*on_ready)(void))
+{
+    if (!clips || samples < 2 * SAMPLES || !m || !cancel || adc_open || id < DMA_ID_MAX)
+        return PC_INVALID;
+    if (*cancel)
+        return 14;
+    unsigned t = 0, ms = 0;
+    int rc = 0;
+    memset(m, 0, 2 * sizeof *m);
+    rc = pc_mic_open();
+    if (rc)
+        goto done;
     t = pc_now();
     for (unsigned i = 0; i < WARM + TAKE; i++) {
         if (*cancel) {
@@ -141,13 +180,7 @@ int pc_mic_record(int16_t *clips, size_t samples, Meter m[2], const _Atomic bool
     if (ms < 3120 || ms > 3300 || m[0].frames != TAKE || m[1].frames != TAKE)
         rc = 18;
 done:
-    if (init)
-        bk_aud_adc_stop();
-    stop_rx();
-    if (init)
-        bk_aud_adc_deinit();
-    pc_mic_clear(rx, sizeof rx);
-    pc_mic_clear(pair, sizeof pair);
+    pc_mic_close();
     if (*cancel)
         rc = 14;
     if (rc) {

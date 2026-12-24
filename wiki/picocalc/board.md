@@ -2,7 +2,7 @@
 
 [PicoCalc](../picocalc.md) · [English](../en/picocalc/board.md) · [在线阅读](https://peterpanstechland.github.io/zh-Hans/docs/projects/2026/bk-pico/picocalc/board)
 
-本页使用 `board` 自检应用。无线和 J9 使用 BK 板自己的硬件。`speaker` 示例只注册 `spk` 命令，把 J9 功放关闭。运行小智、蓝牙音箱或普通自检不会自动切换到内置喇叭。
+本页使用 `board` 自检应用。无线和 J9 使用 BK 板自己的硬件。`speaker` 示例只注册 `spk` 命令，把 J9 功放关闭。小智 PC2 也用底板内置喇叭。蓝牙音箱仍走 J9。
 
 | 功能 | 操作 | 实现 |
 | --- | --- | --- |

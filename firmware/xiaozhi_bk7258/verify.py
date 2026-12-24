@@ -26,3 +26,10 @@ run(args.cc, '-DCONFIG_CJSON_USE=1', '-I'+str(work/'stubs'), '-I'+str(j),
 run(work/'voice.exe')
 run(args.cc, '-Os', '-I'+str(root/'out/picocalc/ap'), root/'test_panel.c', '-o', work/'panel.exe')
 run(work/'panel.exe')
+
+run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror',
+    '-I'+str(root/'out/picocalc/ap'), root/'test_controls.c', '-o', work/'controls.exe')
+run(work/'controls.exe')
+
+run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', root/'test_network.c', '-o', work/'network.exe')
+run(work/'network.exe')

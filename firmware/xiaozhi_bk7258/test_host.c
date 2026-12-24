@@ -34,6 +34,7 @@ static int opus_decode(int *d,unsigned char *buf,int len,int16_t *out,int cap,in
 int duplex_begin(void) { live=1; return 0; }
 void duplex_end(void) { live=0; }
 void mute_now(void) { muted=1; }
+int render_begin(void) { return 0; }
 int render_tick(const int16_t *p) { muted=0; return 0; }
 int render_play(const int16_t *p) { return render_tick(p); }
 int render_hold(void) { return 0; }

@@ -10,7 +10,8 @@
 | Carrier | Stock keyboard and LCD worked, V/B changed the LCD1 number | Other revisions and third-party displays |
 | J9 and radio | Tones and phone music audible, concurrent BLE, 42 Wi-Fi networks detected | Peak load, reconnect endurance and live speech |
 | LCD1 | BIOS `0x16`, first frame around 1.46 s, ERR 0 at update 131 | Panel refresh and pixel readback |
-| Host regression | Mappings, buses, gauge, captions, interruption logic and 14 UI states passed | Acoustic false cuts, gauge accuracy and new cross-build on hardware |
+| XiaoZhi PC2 | AP readback, LCD transfer, 30 simultaneous ADC and silent playback frames, Wi-Fi scan, left and right audible, two clear F2 replays, F4 controls | Provisioning, live sessions and acoustic interruption |
+| Host regression | Mappings, buses, gauge, captions, interruption logic and 14 UI states passed | Acoustic false cuts and gauge accuracy |
 | Assembly | Connections reviewed and two PCB checks run | Battery qualification, heat, droop and production yield |
 
 ## A real low-voltage fault
@@ -24,7 +25,7 @@ Start **between U4 input and SYS_CHG**. C32.1 and D1.2 share a net. Power down a
 | Port absent or intermittent | Try a known data cable and direct port. Check anchors and contacts on both orientations. Suspend writes until stable |
 | Port present, no boot text | Check 39 and 36 against 38, then TP4, TP6 and 115200 8N1. Close other terminals |
 | LCD reports success but stays white | Check orientation, reset, P8, CS and light. Disable default I²S RX mapping |
-| Audio at the wrong output | Diagnostic F3/F4 drives the carrier, F8 then T drives J9. LCD1 uses F3 for J9 |
+| Audio at the wrong output | Diagnostic F3/F4 drives the carrier, F8 then T drives J9. PC2 F3 tests left then right on the carrier |
 | VAD fails on startup | Check callback registration and AEC v3 linkage, then run host regression |
 | Network up but no session | Check IP, server reachability, hello and READY before inspecting audio |
 

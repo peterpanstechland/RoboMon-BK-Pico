@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RoboMon · 小智配网</title>
+<style>
+:root{color-scheme:dark}body{margin:0;background:#070f15;color:#ecf8f8;font:16px/1.55 system-ui}
+main{max-width:440px;padding:28px 22px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;color:#7af5cc;font:bold 14px monospace;letter-spacing:1px}
+h1{font-size:26px;margin:24px 0 6px}p,small,summary{color:#afc3cc}p{font-size:14px;margin:6px 0 17px}
+button,input{box-sizing:border-box;color:inherit;font:inherit;display:block;width:100%;border:1px solid #314953;background:#101f29;padding:11px 13px;border-radius:9px}
+input:focus,button:focus{outline:2px solid #56edc3}input{margin:5px 0 14px}input[type=checkbox]{display:inline;width:auto}
+#net{max-height:184px;overflow:auto;border:1px solid #28414d;border-radius:12px;margin-bottom:20px}
+#net button{border:0;border-radius:0;border-bottom:1px solid #233944;display:flex;justify-content:space-between;text-align:left}
+#net span{overflow-wrap:anywhere}#net small{white-space:nowrap;margin-left:8px}#net .sel{background:#133f39;color:#89ffda}
+#go{background:#74f4c6;color:#06241a;font-weight:700;margin-top:22px}#msg{color:#ffbe81}details{margin-top:5px}
+</style>
+<main><header><span>&gt;_ ROBOMON</span><span>PICO · XZ</span></header>
+<h1>连接无线网络</h1>
+<p>选择 2.4 GHz 网络，也可以手动输入隐藏网络。请在配网期间保持连接当前热点。</p>
+<div id="net">正在读取网络列表…</div>
+<form id="form" autocomplete="off">
+<label>网络名称<input id="ssid" required spellcheck="false" autocapitalize="none" maxlength="32"></label>
+<label>密码<input id="pw" type="password" autocomplete="new-password" maxlength="63" placeholder="开放网络留空"></label>
+<label><input type="checkbox" id="show"> 显示密码</label>
+<details><summary>高级设置</summary>
+<label>小智服务地址（HTTPS）<input id="ota" type="url" placeholder="留空使用默认服务" maxlength="179"></label>
+<small>请只填写信任的 OTA 服务。这项设置会决定设备连接的语音服务。</small></details>
+<button id="go">发送到 PicoCalc</button>
+</form><p id="msg" role="status">提交后热点会关闭。请在设备屏幕上确认是否已连接。</p></main>
+<script>
+const $=id=>document.getElementById(id),msg=$('msg'),net=$('net');
+$('show').onchange=()=>{$('pw').type=$('show').checked?'text':'password'};
+async function scan(){
+ try{
+  const list=(await(await fetch('/scan')).json()).ap_list;
+  net.textContent=list.length?'':'没有找到网络，请手动填写';
+  list.forEach(a=>{
+   const b=document.createElement('button'),l=document.createElement('span'),r=document.createElement('small');
+   l.textContent=a.ssid;r.textContent=a.rssi+' dBm';b.append(l,r);net.append(b);
+   b.onclick=()=>{for(const c of net.children)c.className='';b.className='sel';
+    $('ssid').value=a.ssid;$('pw').value='';$('pw').focus()};
+  })
+ }catch(e){net.textContent='列表读取失败，可手动填写网络名称'}
+}
+$('form').onsubmit=async event=>{
+ event.preventDefault();
+ const ssid=$('ssid').value,password=$('pw').value,ota_url=$('ota').value.trim();
+ const size=s=>new Blob([s]).size;
+ if(!ssid||size(ssid)>32||password&&(size(password)<8||size(password)>63)){
+  msg.textContent='网络名最多 32 字节。密码需 8 至 63 字节，开放网络留空。';return}
+ if(ota_url&&(!ota_url.startsWith('https://')||size(ota_url)>179)){
+  msg.textContent='服务地址需以 https:// 开头，最多 179 字节。';return}
+ $('go').disabled=true;msg.textContent='正在发送…';
+ try{
+  const reply=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password,ota_url})});
+  if(!(await reply.json()).accepted){msg.textContent='请检查输入，或稍后再试。';$('go').disabled=false;return}
+  $('pw').value='';$('form').hidden=true;net.hidden=true;
+  msg.textContent='设备已收到。热点即将关闭，请看 PicoCalc 屏幕。获得 IP 后才会保存网络。'
+ }catch(e){$('go').disabled=false;msg.textContent='连接已断开，请看 PicoCalc 屏幕确认。未收到时请重新配网。'}
+};
+scan()
+</script></html>

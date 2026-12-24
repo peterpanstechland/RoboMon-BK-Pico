@@ -1,16 +1,29 @@
-/* Reuse the EVT TX path and instantiate the same DMA helper with independent RX storage. */
-#include "audio.c"
+/* Both differential inputs feed SDK dual AEC. The far end is the recent
+ * PWM compare history, including gain changes and all output gaps. */
+#include "board.h"
+#include "pc_speaker.h"
+#include "pc_mic.h"
+#include <common/bk_include.h>
+#include <string.h>
+#include <stdatomic.h>
 #include <modules/aec_v3.h>
 #include <os/mem.h>
 #include "duplex.h"
-#include "rx.inc"
+#include "speech_level.h"
+static SpeechLevel speech_level;
 #include "audio_osi.inc"
 
 static AECContext *aec;
 static int16_t mic[2*N], ref[N], clean[N], raw_mono[N];
 static int raw_dc;
-static unsigned delay=16, noise=80, speaker_energy, raw_level, clean_level;
+static unsigned delay=16, noise=24, speaker_energy, raw_level, clean_level;
 static int active;
+static unsigned volume = 12, last_frame;
+static unsigned levels[2];
+static int lpf[2];
+
+unsigned mic_level(unsigned ch) { return ch < 2 ? levels[ch] : 0; }
+void rm_volume(unsigned value) { if (value <= 25) volume = value; }
 
 static unsigned avg_abs(const int16_t *p, int n)
 {
@@ -55,51 +68,53 @@ int duplex_init(void)
 }
 void mute_now(void)
 {
-    rm_stream_stop();
-    memset(ref,0,sizeof ref);
+    pc_spk_cut();
+    memset(ref, 0, sizeof ref);
 }
+
 void duplex_end(void)
 {
-    mute_now();
-    if (active) {
-        bk_aud_adc_stop();
-        rx_release_dma(false);
-        bk_aud_adc_deinit();
-        active=0;
-    }
+    if (active) pc_mic_close();
+    active = 0;
+    pc_spk_close();
+    pc_mic_clear(mic, sizeof mic);
+    pc_mic_clear(ref, sizeof ref);
+    pc_mic_clear(clean, sizeof clean);
+    pc_mic_clear(raw_mono, sizeof raw_mono);
+    levels[0] = levels[1] = 0;
 }
+
 int duplex_begin(void)
 {
-    aud_adc_config_t cfg=DEFAULT_AUD_ADC_CONFIG();
-    cfg.adc_chl=AUD_ADC_CHL_LR;
-    cfg.adc_mode=AUD_ADC_MODE_DIFFEN;
-    cfg.samp_rate=16000;
-    cfg.adc_gain=0x2d;
-    if (bk_aud_adc_init(&cfg)!=BK_OK) return -1;
-    active=1;
-    pc_ms(160);
-    uint32_t fifo;
-    if (bk_aud_adc_set_mic_mode(AUD_MIC_BOTH,AUD_ADC_MODE_DIFFEN) ||
-        bk_aud_adc_get_fifo_addr(&fifo) || rx_start_dma(false,fifo) || bk_aud_adc_start()) {
-        duplex_end();
-        return -1;
-    }
+    if (active || pc_mic_open()) return -1;
+    active = 1;
+    lpf[0] = lpf[1] = raw_dc = 0;
+    speech_level = (SpeechLevel){24,256};
+    noise = 24;
+    last_frame = pc_now();
     return 0;
 }
-/* One 20 ms tick. The preceding tick's J9 samples are the software reference. */
-int capture_tick(int16_t *dst,unsigned *level)
+
+int render_begin(void) { return pc_spk_open(); }
+
+int capture_tick(int16_t *dst, unsigned *level)
 {
-    unsigned fill;
-    if (!active) return -1;
-    fill=ring_buffer_get_fill_size(&rx_ring);
-    if (fill<sizeof mic) return -1;
-    /* A backlog is audio from before this tick. Playing it through AEC
-     * bursts the speaker ahead of the reference and the echo trips barge-in. */
-    while (fill>=sizeof mic*2) {
-        if (ring_buffer_read(&rx_ring,(uint8_t *)mic,sizeof mic)!=sizeof mic) return -1;
-        fill-=sizeof mic;
+    if (!active) return -2;
+    int rc = pc_mic_poll(mic, 2*N);
+    if (rc < 0 || pc_now() - last_frame > 400) return -2;
+    if (!rc) return -1;
+    last_frame = pc_now();
+    pc_spk_reference(ref, N);
+    for (unsigned ch = 0; ch < 2; ++ch) {
+        uint64_t power = 0;
+        for (unsigned i = 0; i < N; ++i) {
+            int sample = mic[2*i+ch];
+            lpf[ch] += (sample*256 - lpf[ch])/64;
+            int ac = sample - lpf[ch]/256;
+            power += (int64_t)ac * ac;
+        }
+        levels[ch] = root_u64(power/N);
     }
-    if (ring_buffer_read(&rx_ring,(uint8_t *)mic,sizeof mic)!=sizeof mic) return -1;
     for (int i=0;i<N;i++) {
         int x=((int)mic[2*i]+mic[2*i+1])/2;
         raw_dc+=(x-raw_dc)>>6;
@@ -114,52 +129,28 @@ int capture_tick(int16_t *dst,unsigned *level)
     memset(ref,0,sizeof ref);
     memcpy(dst,clean,sizeof clean);
     clean_level=avg_abs(clean,N);
-    *level=clean_level;
-    /* Freeze the floor while the speaker is moving, so echo cannot train it. */
-    if (speaker_energy<80) {
-        if (clean_level<noise) noise=(noise*3+clean_level)/4;
-        else if (clean_level<=noise+60) noise=(noise*31+clean_level)/32;
-        if (noise<12) noise=12;
-    }
-    return clean_level>noise+180 && clean_level>160;
+    if (speaker_energy < 80) noise = voice_floor(&speech_level, clean_level);
+    *level = normalize_speech(&speech_level, dst, N, clean_level);
+    return clean_level > noise*2 + 24 && *level > 160;
 }
 int capture_local(void)
 {
-    if (clean_level<160) return 0;
+    if (clean_level < 95) return 0;
     if (speaker_energy>200 && clean_level*3u<raw_level) return 0;
-    return clean_level>noise+180;
+    return clean_level > noise*3 + 48;
 }
 const int16_t *capture_mono(void) { return raw_mono; }
 int render_tick(const int16_t *src)
 {
-    if (!playing && rm_stream_start(16000)) return -1;
-    unsigned t=pc_now();
-    for (unsigned i=0;i<N;) {
-        unsigned n=N-i>128?128:N-i;
-        unsigned done=rm_stream_push(src+i,n,1);
-        if (!done) {
-            if (pc_now()-t>25) return -1;
-            pc_ms(1);
-        }
-        for (unsigned j=i;j<i+done;j++) ref[j]=src[j]*(int)volume/VOLUME_DIV;
-        i+=done;
-    }
-    return 0;
+    return pc_spk_push(src, N, volume);
 }
-/* Two frames is the most the AEC delay window can still line up with.
- * Jitter sits in the Opus hold, not in this DMA. */
+
 int render_play(const int16_t *src)
 {
-    if (playing && ring_buffer_get_fill_size(&ring)>=2u*N*4u) return 1;
+    if (pc_spk_pending() >= 2u*N) return 1;
     return render_tick(src);
 }
-int render_hold(void)
-{
-    static const int16_t z[N];
-    if (!playing || ring_buffer_get_fill_size(&ring)>=2u*N*4u) return 0;
-    return render_tick(z);
-}
-int render_drained(void)
-{
-    return !playing || ring_buffer_get_fill_size(&ring)<4u*N;
-}
+
+/* Empty queue slews back to zero PCM in the timer ISR. */
+int render_hold(void) { return 0; }
+int render_drained(void) { return pc_spk_pending() == 0; }

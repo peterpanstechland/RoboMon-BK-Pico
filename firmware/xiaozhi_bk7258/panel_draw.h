@@ -5,6 +5,7 @@
 #include <string.h>
 #include "panel_font.inc"
 #include "ascii.inc"
+#include "menu.h"
 
 enum display_mode { UI_BOOT, UI_OFF, UI_JOIN, UI_WIFI, UI_WS, UI_READY, UI_LISTEN,
     UI_WAIT, UI_SPEAK, UI_REC, UI_PLAY, UI_TONE, UI_MIC, UI_ERROR, UI_COUNT };
@@ -17,10 +18,10 @@ static const char *const panel_titles[UI_COUNT]={
     "小智启动","离线待机","连接网络","等待服务","连接服务","小智就绪","正在聆听",
     "正在思考","正在回答","本地录音","录音回放","扬声器测试","双麦测试","请检查连接"};
 static const char *const panel_hints[UI_COUNT]={
-    "正在初始化音频","手机连接热点配网","正在连接网络","正在登记小智服务",
-    "正在建立语音会话","按 F1 开始  F4 设置","说完后停顿片刻","等待小智回复",
-    "可以直接说话打断","请说话，3 秒后自动回放","说话可打断回放","J9  ·  两声短音",
-    "正在读取麦克风电平","按 F9 重新打开热点"};
+    "正在初始化音频","F2 双麦回听  F3 试音","正在连接网络","正在登记小智服务",
+    "正在建立语音会话","F2 回听  F3 试音  F9 配网","说完后停顿片刻","等待小智回复",
+    "可以直接说话打断","请说话，3 秒后自动回放","内置左右喇叭","先左后右",
+    "正在读取麦克风电平","按 F9 检查网络"};
 #define RGB16(r,g,b) ((((r)&248)<<8)|(((g)&252)<<3)|((b)>>3))
 enum { INK=RGB16(5,12,18), WHITE=RGB16(235,247,243), GRAY=RGB16(148,178,183),
        FAINT=RGB16(36,58,68), GRID=RGB16(20,37,47), STEEL=RGB16(107,144,159),
@@ -111,7 +112,10 @@ static void left_text(int x,int y,int sz,uint16_t color,const char *s)
     while(*q)w+=cell_width(next_rune(&q),sz);
     caption(x+w/2,y,sz,color,s,s+strlen(s));
 }
-static int panel_set,panel_row,panel_barge;
+static Menu menu;
+static Preferences panel_prefs;
+static unsigned panel_ch,panel_l,panel_r,panel_flash;
+static const NetworkView *panel_net;
 static const char *panel_link;
 static const char *fit_line(const char *s)
 {
@@ -190,6 +194,7 @@ static void keycap(int x,const char *key,const char *name)
     pixel_text(x+6,286,key,2,WHITE);
     phrase(x+56,285,16,EDGE,name);
 }
+#include "menu_draw.h"
 static void draw_panel(uint16_t *pixels,const PanelView *v)
 {
     canvas=pixels;
@@ -214,6 +219,7 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
     if(v->charging)pixel_text(284,15,"+",2,WHITE);
     box(16,43,288,1,FAINT);
     box(16,43,30,2,color);
+    if (menu.page) { draw_menu(); return; }
     for(int side=0;side<2;side++){
         int sign=side?-1:1;
         for(int y=64;y<183;y+=12)for(int j=0;j<5;j++)box(159+sign*(81+j*12),y,2,2,GRID);
@@ -227,32 +233,23 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
         }
     }
     mask_icon(t,color,m==UI_LISTEN||m==UI_REC);
-    if(panel_set){
-        const char *mode=panel_barge<=0?"宽松":panel_barge==2?"严格":"标准";
-        char line[40];
-        box(18,186,284,74,FAINT);
-        box(20,188,280,70,GRID);
-        snprintf(line,sizeof line,"%s音量   %02d",panel_row==0?"> ":"  ",v->volume);
-        left_text(36,200,16,panel_row==0?WHITE:EDGE,line);
-        snprintf(line,sizeof line,"%s打断   %s",panel_row==1?"> ":"  ",mode);
-        left_text(36,222,16,panel_row==1?WHITE:EDGE,line);
-        snprintf(line,sizeof line,"  链路   %s",panel_link && panel_link[0]?panel_link:"WS");
-        left_text(36,244,16,GRAY,line);
-    }else{
-        phrase(160,190,28,WHITE,panel_titles[m]);
-        if(v->caption && v->caption[0])subtitles(v->caption,v->page);
-        else phrase(160,231,16,GRAY,panel_hints[m]);
-    }
+    phrase(160,190,28,WHITE,panel_titles[m]);
+    if (m==UI_PLAY || m==UI_TONE || m==UI_LISTEN) {
+        char line[48];
+        if (m==UI_PLAY) snprintf(line,sizeof line,"CH%u   RMS %u / %u",panel_ch,panel_l,panel_r);
+        else if (m==UI_TONE) snprintf(line,sizeof line,"%s",panel_ch==1?"左声道":"右声道");
+        else snprintf(line,sizeof line,"MIC 1  %u    MIC 2  %u",panel_l,panel_r);
+        phrase(160,231,16,EDGE,line);
+    } else if (v->caption && v->caption[0]) subtitles(v->caption,v->page);
+    else if (m==UI_SPEAK && panel_prefs.barge==3) phrase(160,231,16,GRAY,"按 Esc 停止播报");
+    else phrase(160,231,16,GRAY,panel_hints[m]);
     box(16,268,288,1,FAINT);
-    if(panel_set){
-        keycap(16,"F4","关闭");
-        keycap(102,"F3","下一项");
-    }else if(m==UI_REC || m==UI_PLAY)keycap(16,"F2","取消");
-    else if(m==UI_READY)keycap(16,"F1","对话");
-    else if(m==UI_LISTEN||m==UI_SPEAK||m==UI_WAIT)keycap(16,"F1","停止");
-    else if(m==UI_OFF||m==UI_JOIN||m==UI_WIFI||m==UI_ERROR)keycap(16,"F9","配网");
-    else keycap(16,"F2","录放");
-    if(!panel_set && (m==UI_READY || m==UI_OFF || m==UI_WIFI || m==UI_ERROR))keycap(102,"F3","试音");
+    if(m==UI_REC || m==UI_PLAY || m==UI_TONE || m==UI_MIC) keycap(16,"F2","取消");
+    else if(m==UI_READY) keycap(16,"F1","对话");
+    else if(m==UI_LISTEN) keycap(16,"F1","发送");
+    else if(m==UI_SPEAK||m==UI_WAIT) keycap(16,"F1","停止");
+    else if(m!=UI_BOOT) keycap(16,"F9","配网");
+    if(m==UI_READY || m==UI_OFF || m==UI_WIFI || m==UI_ERROR) keycap(102,"F4","设置");
     box(190,282,1,22,FAINT);
     pixel_text(204,286,"V/B",2,GRAY);
     for(int j=0;j<4;j++)box(250+5*j,297-3*j,3,4+3*j,v->volume*4>25*j?color:FAINT);

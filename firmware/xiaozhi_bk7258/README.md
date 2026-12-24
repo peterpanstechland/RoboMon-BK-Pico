@@ -1,0 +1,28 @@
+# 小智 PC2 · RoboMon BK Pico × PicoCalc
+
+[中文使用指南](../../wiki/xiaozhi.md) · [English guide](../../wiki/en/xiaozhi.md) · [Build](../../wiki/en/build.md) · [Board pinout](../../hardware/Pinout.csv)
+
+使用 A9.5 EVT R1 的两颗模拟麦克风和原厂 PicoCalc V2.0 的左右喇叭。J9 功放关闭。与 `board` 和 `speaker` 两个独立示例分开构建。离线按 F3 检查左右声道、F2 回听两个通道。F4 设置，F9 配网，服务就绪后 F1 对话。
+
+## Driver and application boundaries
+
+| Area | Source | Owner |
+| --- | --- | --- |
+| Dual differential ADC and RX DMA | [pc_mic.c](../picocalc_bk7258/ap/pc_mic.c) | One caller, timed clip or live frames |
+| Stereo PWM, ramps and output reference | [pc_speaker.c](../picocalc_bk7258/ap/pc_speaker.c) | AP Timer 3 and PWM2/3 |
+| Two-channel echo control and level tracking | [capture.c](capture.c), [speech_level.h](speech_level.h), [gate.h](gate.h) | Voice task, 20 ms blocks |
+| Conversation, local tests, Opus and service | [voice.c](voice.c), [mqtt_udp.h](mqtt_udp.h) | Voice task, one session |
+| Network policy and phone setup | [network.h](network.h), [portal.c](portal.c), [portal.html](portal.html) | Station policy in worker, HTTP handoff from AP task |
+| Settings, events and graphics | [prefs.h](prefs.h), [menu.h](menu.h), [display.h](display.h), [menu_draw.h](menu_draw.h) | LCD task, one menu state |
+| Host checks | [verify.py](verify.py), [test_network.c](test_network.c), [test_controls.c](test_controls.c), [test_host.c](test_host.c), [test_panel.c](test_panel.c) | No board or service needed |
+
+## Windows build
+
+Use the [pinned SDK and prerequisites](../../wiki/en/build.md). From the repository root, use separate build directories for each application. Compile the host tests with a native GCC. Point `XZ_CJK_FONT` to the Noto Sans SC variable TTF when using a nondefault install.
+
+```powershell
+python -X utf8 firmware/xiaozhi_bk7258/verify.py ../bk_avdk_smp
+python -X utf8 firmware/xiaozhi_bk7258/build.py ../bk_avdk_smp C:/bk/arm/bin C:/bk/work-xz
+```
+
+Host snapshots in `out/host` are 320 × 320 little-endian RGB565 with synthetic values. Keep SDK projects, firmware, backups, credentials and audio out of source control. The [MIT license](../../LICENSE) applies to original software. Third-party SDK terms and the [font license](FONT-LICENSE.txt) remain in effect.
