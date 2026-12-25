@@ -3,7 +3,11 @@
 #include <stdint.h>
 #include <string.h>
 
-enum { XZ_VOL, XZ_PROFILE, XZ_GATE, XZ_FOLLOW, XZ_LCD, XZ_KEYS, XZ_NET, XZ_ROWS };
+enum { XZ_VOL, XZ_PROFILE, XZ_GATE, XZ_FOLLOW, XZ_LCD, XZ_KEYS,
+#ifdef XZ_BT
+       XZ_WAKE,
+#endif
+       XZ_NET, XZ_ROWS };
 typedef struct {
     uint8_t version, volume, profile, barge, follow, lcd, keys;
 } Preferences;
@@ -17,7 +21,7 @@ static inline bool valid_prefs(Preferences p)
 static inline unsigned step_setting(unsigned row, unsigned value, int direction)
 {
     static const uint8_t lo[] = {0,1,0,0,16,0}, hi[] = {25,3,3,1,240,240};
-    if (row >= XZ_NET) return value;
+    if (row > XZ_KEYS) return value;
     int n = (int)value + direction * (row >= XZ_LCD ? 16 : 1);
     return n < lo[row] ? lo[row] : n > hi[row] ? hi[row] : (unsigned)n;
 }

@@ -51,6 +51,29 @@ int main(void)
 #endif
     menu.page=SETUP;
     snapshot("settings");
+#ifdef XZ_BT
+    menu.row=XZ_WAKE;
+    snapshot("call-setting");
+    switch_page(&menu,WAKE_SETUP);
+    snapshot("call-idle");
+    call_ui.training=1;
+    wake_page=WK_SAY1;
+    snapshot("call-learn");
+    call_ui.training=0;
+    call_ui.enabled=call_ui.saved=1;
+    call_ui.notice=CN_SAVED;
+    snapshot("call-saved");
+    switch_page(&menu,WAKE_DELETE);
+    snapshot("call-delete");
+    switch_page(&menu,HOME);
+    PanelView ready={UI_READY,2,82,0,11,0,200,0,NULL};
+    panel_monitor=1;
+    draw_panel(fb,&ready);
+    FILE *armed=fopen("ui-call-armed.rgb565","wb");
+    assert(armed && fwrite(fb,2,320*320,armed)==320*320);
+    fclose(armed);
+    panel_monitor=0;
+#endif
     menu.page=WIFI_MENU;
     snapshot("wifi");
     menu.page=ACCESS_POINTS;

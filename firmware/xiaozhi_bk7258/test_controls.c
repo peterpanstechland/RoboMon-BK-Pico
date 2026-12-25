@@ -20,6 +20,22 @@ int main(void)
     assert(menu_key(&m,&net,secret,K_RIGHT)==ADJUST);
     menu_key(&m,&net,secret,K_UP);
     assert(m.row==XZ_NET);
+#ifdef XZ_BT
+    menu_key(&m,&net,secret,K_UP);
+    assert(m.row==XZ_WAKE && menu_key(&m,&net,secret,13)==NOOP && m.page==WAKE_SETUP);
+    assert(menu_key(&m,&net,secret,13)==CALL_LEARN);
+    menu_key(&m,&net,secret,K_DOWN);
+    assert(menu_key(&m,&net,secret,13)==CALL_SWITCH);
+    menu_key(&m,&net,secret,K_DOWN);
+    assert(menu_key(&m,&net,secret,13)==NOOP && m.page==WAKE_DELETE);
+    assert(menu_key(&m,&net,secret,K_ESC)==CALL_CANCEL && m.page==WAKE_SETUP);
+    menu_key(&m,&net,secret,13);
+    assert(menu_key(&m,&net,secret,13)==CALL_ERASE && m.page==WAKE_SETUP);
+    assert(menu_key(&m,&net,secret,K_ESC)==CALL_CANCEL && m.row==XZ_WAKE);
+    menu_key(&m,&net,secret,K_DOWN);
+    assert(m.row==XZ_NET && wake_nav==SETUP);
+    puts("PASS F4 standby menu, toggle, confirm and cancel");
+#endif
     menu_key(&m,&net,secret,13);
     assert(m.page==WIFI_MENU && menu_key(&m,&net,secret,10)==SCAN);
     m.row=2;

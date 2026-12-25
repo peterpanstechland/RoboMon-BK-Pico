@@ -1,8 +1,9 @@
-/* Local only. Called exclusively from the application task in A2DP mode.
+/* Offline detector shared by the idle home screen and A2DP.
  * A physical key is required to enroll or forget a phrase. */
 #pragma once
 #include "wake_ui.h"
 #include "wake_match.h"
+#include "call_profile.h"
 
 typedef struct {
     WakeTables tables;
@@ -28,7 +29,7 @@ static void wake_report(void)
 {
     char msg[88];
     snprintf(msg,sizeof msg,"WAKE STAT %u %u %u %u %u",wake_threshold,
-             (unsigned)wake_page,(unsigned)wake_mic,wake_blocks,wake_hits);
+             call_owner?0u:(unsigned)wake_page,call_owner?0u:(unsigned)wake_mic,wake_blocks,wake_hits);
     pc_log(msg);
 }
 
@@ -131,10 +132,20 @@ static void wake_store(void)
         wake_retry(WK_RETRY);
         return;
     }
-    bool ok=bk_set_env_enhance(wake_key,r,sizeof *r)==EF_NO_ERR &&
-            bk_save_env()==EF_NO_ERR;
-    wake_load();
-    if (!ok || !wake_threshold || memcmp(&wake_saved,r,sizeof *r)) {
+    bool ok;
+    if (call_owner) {
+        if (call_ui.request || !call_ui.training || wake_nav!=WAKE_SETUP) {
+            wake_close();
+            return;
+        }
+        ok=call_write(r,true);
+    } else {
+        ok=bk_set_env_enhance(wake_key,r,sizeof *r)==EF_NO_ERR &&
+           bk_save_env()==EF_NO_ERR;
+        wake_load();
+        ok=ok && wake_threshold && !memcmp(&wake_saved,r,sizeof *r);
+    }
+    if (!ok) {
         wake_retry(WK_STORE_ERROR);
         return;
     }
@@ -142,8 +153,10 @@ static void wake_store(void)
     scrub(&wk->alternate,sizeof wk->alternate);
     wake_note=WH_NONE;
     wake_show(WK_SAVED);
-    pc_log("WAKE SAVED");
-    wake_report();
+    if (!call_owner) {
+        pc_log("WAKE SAVED");
+        wake_report();
+    }
 }
 
 /* Retry only the current slot. If a plausible but clipped first example
@@ -192,13 +205,15 @@ static bool wake_candidate(unsigned page)
         }
         return false;
     }
-    unsigned a=wake_distance(&wake_saved.sample[0],p);
-    unsigned b=wake_distance(&wake_saved.sample[1],p);
-    bool match=wake_accept(a,b,wake_threshold);
+    const WakeRecord *saved=call_owner?&call_profile.phrase:&wake_saved;
+    unsigned limit=call_owner?call_limit:wake_threshold;
+    unsigned a=wake_distance(&saved->sample[0],p);
+    unsigned b=wake_distance(&saved->sample[1],p);
+    bool match=wake_accept(a,b,limit);
     snprintf(msg,sizeof msg,"WAKE %s %u %u %u %u",match?"MATCH":"MISS",
-             p->frames,a,b,wake_threshold);
+             p->frames,a,b,limit);
     pc_log(msg);
-    if (match) wake_hits++;
+    if (match && !call_owner) wake_hits++;
     return match;
 }
 
@@ -235,7 +250,7 @@ static bool wake_poll(unsigned state)
         if (voice<-1) wake_retry(WK_FAULT);
         return false;
     }
-    wake_blocks++;
+    if (!call_owner) wake_blocks++;
     unsigned last=wake_meter;
     wake_meter=level>last?level:last*3/4;
     int result=0;

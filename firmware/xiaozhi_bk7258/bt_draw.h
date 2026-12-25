@@ -14,24 +14,25 @@ static const char *wake_feedback(unsigned note)
     }
 }
 
-static void draw_enrollment(unsigned page)
+static void draw_enrollment(unsigned page, bool standby)
 {
     unsigned note=wake_note;
     bool say=page==WK_SAY1 || page==WK_SAY2;
     bool second=page==WK_PREP2 || page==WK_SAY2;
     unsigned ink=say?MINT:note?ORANGE:BLUE;
-    phrase(160,58,16,EDGE,"本地开麦  ·  学习口令");
+    phrase(160,58,16,EDGE,standby?"本地开麦  ·  学习唤醒词":"本地开麦  ·  学习口令");
     pixel_text(127,90,second?"2/2":"1/2",4,ink);
-    if (say) phrase(160,139,16,WHITE,"现在请说“返回小智”");
+    if (say) phrase(160,139,16,WHITE,standby?
+                    (second?"再说一遍相同的唤醒词":"现在请说自定义唤醒词"):"现在请说“返回小智”");
     else if (note) phrase(160,139,16,ink,wake_feedback(note));
     else phrase(160,139,16,EDGE,second?"已收到第一遍，准备第二遍":"请稍等，看到提示再说");
     unsigned level=wake_meter;
     for (unsigned i=0;i<24;i++)
         box(29+i*11,181,8,12,level>24+i*i*4?ink:FAINT);
     const char *next=second?"只需再说第二遍":"只需再说第一遍";
-    phrase(160,220,16,GRAY,say?"自然说一遍，说完停一下":note?next:"无需再按 F6");
+    phrase(160,220,16,GRAY,say?"自然说一遍，说完停一下":note?next:standby?"建议四个字，如“小智小智”":"无需再按 F6");
     box(16,268,288,1,FAINT);
-    left_text(18,284,16,EDGE,"F5 / Esc 退出学习并返回");
+    left_text(18,284,16,EDGE,standby?"Esc 取消学习":"F5 / Esc 退出学习并返回");
 }
 
 static void wake_hint(void)
@@ -66,7 +67,7 @@ static void draw_bt(const PanelView *v)
     pixel_text(190,15,"BT / A2DP",2,accent);
     unsigned page=wake_page;
     if (panel_bt!=5 && page>=WK_PREP1 && page<=WK_SAY2) {
-        draw_enrollment(page);
+        draw_enrollment(page,false);
         return;
     }
     box(16,43,30,2,accent);

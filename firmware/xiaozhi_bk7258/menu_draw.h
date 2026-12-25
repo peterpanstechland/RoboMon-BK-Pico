@@ -35,8 +35,51 @@ static void menu_footer(const char *a,const char *b)
     left_text(18,284,16,MINT,a);
     right_label(302,284,GRAY,b);
 }
+#ifdef XZ_BT
+static void draw_call_menu(void)
+{
+    bool saved=call_ui.saved, enabled=call_ui.enabled;
+    left_text(18,53,16,MINT,"学习唤醒词");
+    right_label(302,53,STEEL,"LOCAL / MIC");
+    if (menu.page==WAKE_DELETE) {
+        phrase(160,116,16,WHITE,"删除待机唤醒词？");
+        phrase(160,149,16,GRAY,"不会删除音箱的返回口令");
+        menu_footer("Enter 确认删除","Esc 取消");
+        return;
+    }
+    menu_row(82,menu.row==0,saved?"重新学习":"开始学习","Enter",0);
+    menu_row(112,menu.row==1,"待机唤醒",!saved?"未录入":enabled?"开启":"关闭",!saved);
+    menu_row(142,menu.row==2,"删除唤醒词",NULL,!saved);
+    const char *line="说两遍自选口令，建议四个字";
+    unsigned color=MINT;
+    switch ((unsigned)call_ui.notice) {
+    case CN_SAVED: line="已学会，返回主页即可使用"; break;
+    case CN_ON: line="待机唤醒已开启"; break;
+    case CN_OFF: line="已关闭，保留唤醒词"; break;
+    case CN_ERASED: line="已删除待机唤醒词"; break;
+    case CN_EMPTY: line="请先学习唤醒词"; break;
+    case CN_STORAGE: line="保存失败，请重试"; color=ORANGE; break;
+    case CN_CAPTURE: line="麦克风暂停，请重新学习"; color=ORANGE; break;
+    case CN_RETRY: line=wake_feedback(call_ui.reason); color=ORANGE; break;
+    case CN_CANCEL: line="已取消，原设置不变"; break;
+    case CN_BUSY: line="请等设备空闲后再试"; color=ORANGE; break;
+    default: break;
+    }
+    phrase(160,184,16,color,line);
+    phrase(160,214,16,GRAY,"学好后在就绪主页本地监听");
+    phrase(160,237,16,GRAY,"唤醒后，提问语音发给小智");
+    menu_footer("Enter 确定","Esc 返回");
+}
+#endif
+
 static void draw_menu(void)
 {
+#ifdef XZ_BT
+    if (menu.page==WAKE_SETUP || menu.page==WAKE_DELETE) {
+        draw_call_menu();
+        return;
+    }
+#endif
     const NetworkView *net=panel_net;
     const Preferences s=panel_prefs;
     char val[48];
@@ -51,7 +94,11 @@ static void draw_menu(void)
     left_text(18,53,16,MINT,title);
     right_label(302,53,STEEL,tag);
     if (menu.page==SETUP) {
-        static const char *const names[]={"扬声器音量","双麦回听增强","语音打断","连续对话","屏幕背光","键盘背光","无线网络"};
+        static const char *const names[]={"扬声器音量","双麦回听增强","语音打断","连续对话","屏幕背光","键盘背光",
+#ifdef XZ_BT
+            "学习唤醒词",
+#endif
+            "无线网络"};
         static const char *const modes[]={"灵敏","标准","严格","关闭"};
         for (unsigned i=0;i<XZ_ROWS;i++) {
             const char *value=val;
@@ -62,11 +109,14 @@ static void draw_menu(void)
             case XZ_FOLLOW: value=s.follow?"开启":"关闭";break;
             case XZ_LCD: snprintf(val,sizeof val,"%u",s.lcd);break;
             case XZ_KEYS: snprintf(val,sizeof val,"%u",s.keys);break;
+#ifdef XZ_BT
+            case XZ_WAKE: value=!call_ui.saved?"录入 >":call_ui.enabled?"开启 >":"关闭 >";break;
+#endif
             default: value=net->state==NW_UP?panel_link:"设置 >";break;
             }
-            menu_row(78+26*i,i==menu.row,names[i],value,0);
+            menu_row((XZ_ROWS==8?69+25*i:78+26*i),i==menu.row,names[i],value,0);
         }
-        menu_footer(menu.notice?menu.notice:panel_flash?"保存失败":menu.row==XZ_NET?"Enter 打开":"上下选择  左右调节","F4 返回");
+        menu_footer(menu.notice?menu.notice:panel_flash?"保存失败":menu.row>XZ_KEYS?"Enter 打开":"上下选择  左右调节","F4 返回");
     } else if (menu.page==WIFI_MENU) {
         static const char *const names[]={"扫描附近网络","手动输入名称","用手机配网","连接已存网络","忘记已存网络"};
         clipped_label(19,81,280,net->state==NW_UP?LIME:GRAY,net->saved?net->ssid:"尚未保存网络");

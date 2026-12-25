@@ -119,6 +119,7 @@ static unsigned panel_ch,panel_l,panel_r,panel_flash;
 static const NetworkView *panel_net;
 static const char *panel_link;
 #ifdef XZ_BT
+static unsigned panel_monitor,panel_paused;
 static unsigned panel_bt,panel_hz,panel_seconds,panel_frames,panel_drops,panel_peak;
 #include "bt_draw.h"
 #endif
@@ -226,6 +227,10 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
     box(16,43,30,2,color);
 #ifdef XZ_BT
     if (panel_bt) { draw_bt(v); return; }
+    if (menu.page==WAKE_SETUP && call_ui.training) {
+        draw_enrollment(wake_page,true);
+        return;
+    }
 #endif
     if (menu.page) { draw_menu(); return; }
     for(int side=0;side<2;side++){
@@ -256,9 +261,16 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
             phrase(160,244,16,GRAY,"可以说“进入蓝牙音箱”");
 #endif
         } else phrase(160,231,16,EDGE,line);
+#ifdef XZ_BT
+    } else if (m==UI_READY && panel_monitor) {
+        phrase(160,222,16,MINT,"本地唤醒监听中");
+        phrase(160,244,16,GRAY,"说出唤醒词，看到聆听再提问");
+#endif
     } else if (v->caption && v->caption[0]) subtitles(v->caption,v->page);
     else if (m==UI_SPEAK && panel_prefs.barge==3) phrase(160,231,16,GRAY,"按 Esc 停止播报");
 #ifdef XZ_BT
+    else if (m==UI_READY && panel_paused)
+        phrase(160,231,16,ORANGE,"唤醒暂停  ·  F4 检查设置");
     else if (m==UI_OFF || m==UI_READY)
         phrase(160,231,16,GRAY,m==UI_OFF?"F2 回听  F3 试音  F5 蓝牙":"F5 蓝牙音箱  F9 配网");
 #endif

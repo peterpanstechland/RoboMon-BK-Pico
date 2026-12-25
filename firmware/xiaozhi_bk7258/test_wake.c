@@ -3,12 +3,22 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#define XZ_BT 1
+#include "menu.h"
 #include "wake_match.h"
 
 static unsigned ticks, frame_count=1, panel_bad, opened, saved_size, fail_write;
-static uint8_t storage[sizeof(WakeRecord)];
+static uint8_t storage[sizeof(WakeRecord)], idle_store[sizeof(WakeRecord)+2];
+static unsigned idle_size;
 static int bk_set_env_enhance(const char *key, const void *p, unsigned size)
 {
+    if (!strcmp(key,"xz_call_v1")) {
+        assert(size==sizeof idle_store);
+        if (fail_write) return 1;
+        memcpy(idle_store,p,size);
+        idle_size=size;
+        return 0;
+    }
     assert(!strcmp(key,"xz_return_v1") && size==sizeof storage);
     if (fail_write) return 1;
     memcpy(storage,p,size);
@@ -17,12 +27,18 @@ static int bk_set_env_enhance(const char *key, const void *p, unsigned size)
 }
 static int bk_get_env_enhance(const char *key, void *p, unsigned size)
 {
+    if (!strcmp(key,"xz_call_v1")) {
+        assert(size>=idle_size);
+        memcpy(p,idle_store,idle_size);
+        return (int)idle_size;
+    }
     assert(!strcmp(key,"xz_return_v1") && size>=saved_size);
     memcpy(p,storage,saved_size);
     return (int)saved_size;
 }
 static int ef_del_env(const char *key)
 {
+    if (!strcmp(key,"xz_call_v1")) { idle_size=0; return 0; }
     assert(!strcmp(key,"xz_return_v1"));
     saved_size=0;
     return 0;
@@ -58,6 +74,7 @@ static int echo_tick(int16_t *p,unsigned *level)
 #define capture_tick echo_tick
 #define capture_local() 0
 #include "wake_mode.h"
+#include "standby.h"
 
 /* Stand-in cepstral trajectories, with different durations and ordering. */
 static void pattern(WakeSpan *s,unsigned frames,bool reverse)
@@ -69,6 +86,106 @@ static void pattern(WakeSpan *s,unsigned frames,bool reverse)
         s->features[i][u*6/frames]=8;
         s->features[i][7+u*4/frames]=-4;
     }
+}
+
+static void call_test(void)
+{
+    WakeRecord prior=wake_saved;
+    assert(wake_threshold && !opened);
+    call_load();
+    assert(!call_ui.enabled && !call_poll(true,true) && !opened);
+    wake_nav=WAKE_SETUP;
+    call_ui.request=CALL_LEARN;
+    assert(!call_poll(false,true) && opened && call_ui.training);
+    call_ui.request=CALL_CANCEL;
+    assert(!call_poll(false,true) && !opened && !idle_size);
+    call_ui.request=CALL_LEARN;
+    assert(!call_poll(false,true) && opened);
+    for (unsigned sample=0;sample<2;sample++) {
+        ticks+=1200;
+        assert(!call_poll(false,true));
+        assert(wake_page==(sample?WK_SAY2:WK_SAY1));
+        pattern(&wk->span,46+sample,true);
+        for (unsigned i=0;i<WK_END;i++) assert(!call_poll(false,true));
+    }
+    assert(!opened && call_ui.notice==CN_SAVED && idle_size==sizeof(CallProfile));
+    scrub(&call_profile,sizeof call_profile);
+    call_load();
+    assert(call_ui.saved && call_ui.enabled && call_limit);
+    assert(!memcmp(&prior,&wake_saved,sizeof prior));
+    assert(!memcmp(&prior,storage,sizeof storage));
+    /* Cancel and timeout during retraining must not replace an enrolled phrase. */
+    CallProfile saved=call_profile;
+    call_ui.request=CALL_LEARN;
+    assert(!call_poll(false,false) && !opened && call_ui.notice==CN_BUSY);
+    for (unsigned timeout=0;timeout<2;timeout++) {
+        call_ui.request=CALL_LEARN;
+        assert(!call_poll(false,true) && opened);
+        ticks+=1200;
+        assert(!call_poll(false,true) && wake_page==WK_SAY1);
+        pattern(&wk->span,45,false);
+        for (unsigned i=0;i<WK_END;i++) assert(!call_poll(false,true));
+        assert(wake_page==WK_PREP2);
+        ticks+=1200;
+        assert(!call_poll(false,true) && wake_page==WK_SAY2);
+        if (timeout) ticks+=11000;
+        else call_ui.request=CALL_CANCEL;
+        assert(!call_poll(false,true) && !opened && !call_ui.training);
+        assert(call_ui.notice==(timeout?CN_RETRY:CN_CANCEL));
+        assert(!memcmp(idle_store,&saved,sizeof saved));
+    }
+    /* Opening the menu and going offline must both suspend monitoring. */
+    assert(!call_poll(true,true) && !opened);
+    wake_nav=HOME;
+    ticks+=1200;
+    assert(!call_poll(true,true) && opened && call_ui.monitor);
+    wake_nav=SETUP;
+    assert(!call_poll(true,true) && !opened);
+    wake_nav=HOME;
+    ticks+=1200;
+    assert(!call_poll(true,true) && opened);
+    assert(!call_poll(false,false) && !opened);
+    ticks+=1200;
+    assert(!call_poll(true,true) && opened);
+    ticks+=500;
+    wk->candidate=prior.sample[0];
+    assert(!wake_candidate(WK_LISTEN));
+    pattern(&wk->span,48,true);
+    for (unsigned i=1;i<WK_END;i++) assert(!call_poll(true,true));
+    assert(call_poll(true,true));
+    assert(!opened && !call_owner && !call_ui.monitor && call_hits==1);
+    assert(!wk->span.count && !wk->candidate.frames);
+    assert(!call_poll(true,true) && !opened);
+    wake_nav=WAKE_SETUP;
+    call_ui.request=CALL_SWITCH;
+    assert(!call_poll(true,true) && !call_ui.enabled && call_ui.saved);
+    call_load();
+    assert(!call_ui.enabled && call_ui.saved);
+    wake_nav=HOME;
+    ticks+=3000;
+    assert(!call_poll(true,true) && !opened && !call_ui.monitor);
+    wake_nav=WAKE_SETUP;
+    call_ui.request=CALL_SWITCH;
+    assert(!call_poll(true,true) && call_ui.enabled);
+    fail_write=1;
+    call_ui.request=CALL_SWITCH;
+    assert(!call_poll(true,true) && call_ui.paused && call_ui.notice==CN_STORAGE);
+    fail_write=0;
+    /* Fail closed if either the switch or the template is corrupt. */
+    idle_store[idle_size-1]^=1;
+    call_load();
+    assert(!call_ui.enabled && !call_limit);
+    idle_store[idle_size-1]^=1;
+    idle_store[0]^=1;
+    call_load();
+    assert(!call_ui.enabled && !call_limit);
+    idle_store[0]^=1;
+    call_load();
+    call_ui.request=CALL_ERASE;
+    assert(!call_poll(true,true) && !idle_size && !call_ui.saved && !opened);
+    assert(!memcmp(storage,&prior,sizeof prior));
+    wake_nav=HOME;
+    puts("PASS standby enrollment, persistence, mic release, one trigger, independent Bluetooth record");
 }
 
 int main(void)
@@ -174,6 +291,7 @@ int main(void)
     for (unsigned i=0;i<4;i++) wake_repeat(WK_SAY1,WH_SHORT);
     assert(!opened && wake_page==WK_RETRY && wake_threshold==limit);
     puts("PASS wake fragments, retained first, best pair, retry limit, mic routing");
+    call_test();
     wake_learn(2);
     panel_bad=3;
     assert(!wake_poll(2) && !opened && wake_page==WK_FAULT);

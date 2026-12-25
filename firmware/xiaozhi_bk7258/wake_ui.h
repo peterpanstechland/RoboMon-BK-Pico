@@ -10,3 +10,10 @@ enum WakePage {
 static _Atomic unsigned wake_page;
 enum WakeHint { WH_NONE, WH_SHORT, WH_LONG, WH_WEAK, WH_SPEED, WH_DIFFERENT, WH_TIMEOUT };
 static _Atomic unsigned wake_note, wake_meter;
+
+/* Standby phrase status is independent of the F6 Bluetooth command. */
+enum CallNotice { CN_NONE, CN_SAVED, CN_ON, CN_OFF, CN_ERASED, CN_EMPTY,
+                  CN_STORAGE, CN_CAPTURE, CN_RETRY, CN_CANCEL, CN_BUSY };
+static struct {
+    _Atomic unsigned saved, enabled, monitor, training, notice, reason, request, paused;
+} call_ui;

@@ -168,7 +168,23 @@ static void ui_press(unsigned key)
         return;
     }
     if (menu.page) {
+#ifdef XZ_BT
+        if (menu.page==WAKE_SETUP && (call_ui.training || call_ui.request==CALL_LEARN)) {
+            if (key==K_ESC || key==F4_KEY) call_ui.request=CALL_CANCEL;
+            return;
+        }
+#endif
+        unsigned old_page=menu.page;
         unsigned action = menu_key(&menu,&lcd_net,password_entry,key);
+#ifdef XZ_BT
+        if (old_page==SETUP && menu.page==WAKE_SETUP) call_ui.notice=CN_NONE;
+        if (action>=CALL_LEARN) {
+            if (action!=CALL_CANCEL || call_ui.training) call_ui.request=action;
+            return;
+        }
+#else
+        (void)old_page;
+#endif
         if (action == ADJUST) {
             int inc = key == K_RIGHT || key == 'b' || key == 'B';
             int dir = inc ? 1 : -1;
@@ -298,6 +314,8 @@ static void display_worker(void *arg)
             switch_page(&menu,HOME);
         }
         if (ui_bt!=panel_bt || (ui_bt && now-draw>=200)) changed=1;
+        if (menu.page==WAKE_SETUP && now-draw>=140) changed=1;
+        if (panel_monitor!=call_ui.monitor || panel_paused!=call_ui.paused) changed=1;
 #endif
         if(full || m!=prev || changed || eye!=blink || oldvol!=ui_volume ||
             oldbat!=ui_battery || oldwifi!=ui_wifi || menu.revision!=oldmenu || ui_channel!=oldchan ||
@@ -314,6 +332,8 @@ static void display_worker(void *arg)
             panel_flash=ui_store_error;
             panel_retry=ui_retry;
 #ifdef XZ_BT
+            panel_monitor=call_ui.monitor;
+            panel_paused=call_ui.paused;
             panel_bt=ui_bt;
             panel_hz=rm_speaker_rate();
             panel_seconds=rm_speaker_seconds();

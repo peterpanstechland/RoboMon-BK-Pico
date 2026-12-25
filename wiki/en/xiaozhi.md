@@ -48,11 +48,24 @@ The display indicates microphone use during enrollment and on the speaker page a
 | F2 | Wait for 本地录音, talk for three seconds, then listen to CH1 and CH2 in order on both speakers. F2 or Esc cancels. Local clips stay in RAM and are cleared after use |
 | V / B | Digital volume 0–25, default 12. The physical wheel adds independent analog attenuation |
 | Up / Down | Adjust display light on the home page |
-| F4 | Up/down selects, left/right adjusts. Enter opens network settings. F4 or Esc returns |
+| F4 | Up/down selects, left/right adjusts. Enter opens network or wake settings (PC2.1). F4 or Esc returns |
 | F9 | Network options. Opening the menu preserves the current link |
 | F1 | Start a conversation when ready. Press again while listening to finish input, or during playback to stop. Esc aborts |
 
 F4 controls volume, local voice enhancement (default 2 of 3), interruption sensitivity (sensitive, normal, strict, off), continuous conversation, LCD light (16–240), keyboard light (0–240) and Wi-Fi. An existing interruption setting carries forward. Allow about 1.5 seconds of idle time for EasyFlash to save changes.
+
+## F4 custom wake phrase
+
+PC2.1 (the `--bt` build, TURN 10 onwards) supports one standby wake phrase. It is off until you enroll. The standard PC2 layout supports manual conversation with **F1**.
+
+1. From home press **F4 → ↑ → ↑** to select 学习唤醒词. Press **Enter** to open the page and **Enter** again to start. Enrollment works offline.
+2. Choose a distinctive phrase of about four syllables. Wait for 现在请说 at **1/2**, say it once and pause. Repeat at the **2/2** prompt at a similar pace and distance. If asked, repeat just the current sample. **Esc** cancels. Wait for 已学会 to confirm that the device saved it.
+3. Press **Esc → F4** to go home. Once connected and activated, look for 本地唤醒监听中 below 小智就绪. Say the phrase alone. Wait for **正在聆听** before asking a question. Speaking the phrase and question together may clip the question.
+4. **Esc** ends the conversation. Local matching resumes on the ready home screen. On the learning page, select 待机唤醒 and press Enter to toggle it. Both the switch and the features survive reboot. Select 删除唤醒词 and confirm with Enter to delete the phrase. The F5 speaker return phrase is independent.
+
+**Privacy**  Enrollment and matching run on the board. Only features and the switch state persist. Wake audio stays in RAM. Standby matching pauses in menus, offline and during other audio tasks. A match stops local capture and starts the same session as F1. Audio captured during online listening goes to the configured XiaoZhi service. Similar sounds and recordings can trigger a match. Keep this feature off and use F1 in shared spaces if needed.
+
+[Standby logic](../../firmware/xiaozhi_bk7258/standby.h) and [storage](../../firmware/xiaozhi_bk7258/call_profile.h) use a separate `xz_call_v1` record. Send `ap_cmd xz call` to read `CALL STAT`. The fields are saved, enabled, monitoring, training (1 for yes, 0 for no) and the number of matches since boot. If monitoring is 0, check that the home screen says 小智就绪. Serial access cannot enroll, enable or erase a phrase.
 
 ## Provision Wi-Fi
 

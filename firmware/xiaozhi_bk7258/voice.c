@@ -112,6 +112,9 @@ static int talk_pending, channel_idle, probe_channel;
 static unsigned hello_at;
 static unsigned panel_test_at, panel_initial_frames, panel_initial_errors;
 static void close_channel(int notify);
+#ifdef XZ_BT
+static void call_stop(void);
+#endif
 #endif
 
 #ifdef XZ_TEST
@@ -176,6 +179,9 @@ static void stop_audio(void)
     endpoint_left=0;
     waiting_at=ui_level=0;
     stt_at=retry_used=ui_retry=0;
+#if defined(XZ_BT) && !defined(XZ_TEST)
+    call_stop();
+#endif
     duplex_end();
 #ifndef XZ_TEST
     ui_left = ui_right = 0;
@@ -1000,6 +1006,7 @@ static int pipeline_check(void)
 
 #ifdef XZ_BT
 #include "wake_mode.h"
+#include "standby.h"
 #include "bt_mode.h"
 #endif
 /* Synthetic zero input only. No ADC, speaker, recording or transmit. */
@@ -1031,6 +1038,13 @@ static void codec_check(void)
 static int command(Command *c)
 {
 #ifdef XZ_BT
+    if (!strcmp(c->op,"call")) { call_report(); return 0; }
+    if (call_owner && strcmp(c->op,"status") && strcmp(c->op,"lcd") &&
+        strcmp(c->op,"bt") && strcmp(c->op,"turn") && strcmp(c->op,"vol") &&
+        strcmp(c->op,"up") && strcmp(c->op,"down")) {
+        call_stop();
+        call_defer(1000);
+    }
     if ((panel_force || hello_at || probe_channel) &&
         (!strcmp(c->op,"bton") || !strcmp(c->op,"btkey"))) return 0;
     if (bt_command(c->op)) return 0;
@@ -1136,12 +1150,13 @@ static void worker(void *arg)
 #ifdef XZ_BT
     rm_speaker_init();
     wake_load();
+    call_load();
     pc_log("PC2.1 / F5 BLUETOOTH / USB UPDATE");
 #endif
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 9");
+    pc_log("XZ / TURN 10");
     voice_health();
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();
@@ -1310,6 +1325,25 @@ static void worker(void *arg)
             close_channel(1);
         }
         ui_state();
+#ifdef XZ_BT
+        /* Match only on a healthy, idle home page. Training works offline
+         * too. No connection or conversation is started by enrollment. */
+        bool idle=!conversation && !speaking && !listening && !waiting_at &&
+                  !probe_channel && !hello_at && !talk_pending && !panel_force &&
+                  !ui_pin && ui_bios && frame_count && panel_age()<1600 && !panel_bad &&
+                  !scan_request && network.state!=NW_SCAN && network.state!=NW_PHONE &&
+                  network.state!=NW_JOIN && network.state!=NW_RETRY;
+        bool ready=idle && ui_mode==UI_READY && connected && link==RM_WIFI_UP &&
+                   network.state==NW_UP && (sid[0] || (channel_idle && xz_mqtt_up()));
+        if (call_poll(ready,idle && (ready || ui_mode==UI_OFF || ui_mode==UI_ERROR)) &&
+            connected && wake_nav==HOME && ui_mode==UI_READY && !panel_bad &&
+            panel_age()<1600 && rm_wifi_state()==RM_WIFI_UP) {
+            /* Same channel handshake as F1, with no keyword PCM or text. */
+            Command talk={.op="talk"};
+            if (command(&talk)) goto fail;
+            ui_state();
+        }
+#endif
         pc_ms(2);
         continue;
 fail:
