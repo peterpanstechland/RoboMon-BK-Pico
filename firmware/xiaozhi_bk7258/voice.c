@@ -1195,6 +1195,12 @@ static int command(Command *c)
     }
     if ((panel_force || hello_at || probe_channel) &&
         (!strcmp(c->op,"bton") || !strcmp(c->op,"btkey"))) return 0;
+    if (!strcmp(c->op,"bt")) {
+        char link_line[64];
+        snprintf(link_line,sizeof link_line,"BTLINK PWM %u %d",bt_depth(),bt_adjustment());
+        pc_log(link_line);
+        voice_health();
+    }
     if (bt_command(c->op)) return 0;
 #endif
     if (net_command(c)) return 0;
@@ -1305,7 +1311,7 @@ static void worker(void *arg)
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 20");
+    pc_log("XZ / TURN 21");
     voice_health();
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();

@@ -50,7 +50,8 @@ run(work/'double_talk.exe')
 run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', root/'test_network.c', '-o', work/'network.exe')
 run(work/'network.exe')
 
-run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', root/'test_bt.c', '-o', work/'bt.exe')
+run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror',
+    '-I'+str(root/'out/picocalc/ap'), root/'test_bt.c', '-o', work/'bt.exe')
 run(work/'bt.exe')
 run(args.cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', root/'test_wake.c',
     '-lm', '-o', work/'wake.exe')

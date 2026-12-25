@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <math.h>
 #include "bt_bands.h"
+#include "bt_pcm.h"
 #include <stdio.h>
 #include <string.h>
 #include "playback_gain.h"
@@ -14,7 +15,8 @@
 #include "board.h"
 #include "pc_speaker.h"
 static unsigned now_ms, playback_volume, attempts, pushed, pwm_open;
-static int16_t first_push[128];
+static int16_t first_push[BT_PCM_MAX];
+unsigned pc_spk_pending(void) { return 1280; }
 static unsigned push_count;
 uint32_t pc_now(void) { return now_ms; }
 void pc_ms(unsigned ms) { now_ms+=ms; }
@@ -23,7 +25,7 @@ int pc_spk_open(void) { assert(!pwm_open); pwm_open=1; return 0; }
 void pc_spk_close(void) { assert(pwm_open); pwm_open=0; }
 int pc_spk_push(const int16_t *p,unsigned n,unsigned volume)
 {
-    assert(pwm_open && n && n<=128 && volume==playback_volume);
+    assert(pwm_open && n && n<=BT_PCM_MAX && volume==playback_volume);
     if (!(attempts++%2)) {
         memcpy(first_push,p,n*sizeof *p);
         push_count=n;

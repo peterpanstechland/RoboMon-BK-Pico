@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 unsigned bt_spectrum(void);
+unsigned bt_depth(void);
+int bt_adjustment(void);
 
 typedef struct {
     int32_t x1,x2,y1[8],y2[8];

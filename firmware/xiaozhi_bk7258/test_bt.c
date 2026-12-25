@@ -1,6 +1,7 @@
 /* Exercise transitions using a stub radio. Test rate conversion on DC data.
  * No SDK radio calls or audio output in this executable. */
 #include "bt_pcm.h"
+#include "sbc_packet.h"
 #include "prefs.h"
 #include <assert.h>
 #include <stdio.h>
@@ -44,11 +45,38 @@ static bool wake_poll(unsigned s) { return s && monitoring && match; }
 #define wake_report() ((void)0)
 #include "bt_mode.h"
 
+static void pool_test(void)
+{
+    RmPool pool={0};
+    uint8_t src[RM_MTU];
+    RmMedia *held[RM_SLOTS];
+    memset(src,0xff,sizeof src);
+    assert(!rm_claim(&pool,src,RM_MTU+1,3));
+    assert(!rm_claim(&pool,src,4,3));
+    assert(!rm_claim(&pool,NULL,RM_MTU,3));
+    for (unsigned i=0;i<RM_SLOTS;i++) {
+        src[0]=(uint8_t)i;
+        held[i]=rm_claim(&pool,src,sizeof src,3);
+        assert(held[i] && held[i]->data[RM_MTU-1]==0xff);
+        assert(!held[i]->data[RM_MTU] && !held[i]->data[RM_MTU+1]);
+    }
+    assert(!rm_claim(&pool,src,5,4));
+    rm_release(&pool,held[2]);
+    held[2]=rm_claim(&pool,src,5,4);
+    assert(held[2] && held[2]->generation==4 && !held[2]->data[5]);
+    for (unsigned i=0;i<RM_SLOTS;i++) {
+        if (i!=2) assert(held[i]->data[0]==i && held[i]->generation==3);
+        rm_release(&pool,held[i]);
+    }
+    assert(!pool.busy);
+    puts("PASS bounded SBC slots, lookahead, session isolation, full pool and reuse");
+}
+
 static void conversion(unsigned rate)
 {
     BtPcm converter;
     assert(!bt_pcm_init(&converter, rate));
-    int16_t in[256], out[128];
+    int16_t in[256], out[BT_PCM_MAX];
     for (int i=0;i<128;i++) { in[2*i]=28000; in[2*i+1]=-12000; }
     unsigned produced=0;
     for (unsigned pos=0;pos<rate;) {
@@ -68,8 +96,48 @@ static void conversion(unsigned rate)
         assert(n && out[n-1]==-32768);
     }
 }
+/* Bursts of five frames, scaled as in the real SBC queue. Simulate a
+ * faster phone and a faster output clock without any wall-clock waits. */
+static void drift_test(unsigned rate,int ppm,int feedback)
+{
+    BtPcm s;
+    assert(!bt_pcm_init(&s,rate));
+    int16_t in[128],out[BT_PCM_MAX];
+    for (unsigned i=0;i<128;i++) in[i]=4600;
+    uint64_t remainder=0, divisor=(uint64_t)rate*1000000;
+    unsigned depth=1280,low=depth,high=depth;
+    unsigned packets=rate*360/(128*5);
+    for (unsigned p=0;p<packets;p++) {
+        for (unsigned j=0;j<5;j++) {
+            if(feedback) bt_pcm_track(&s,depth);
+            unsigned n=bt_pcm_convert(&s,in,128,1,out);
+            assert(n && n<=BT_PCM_MAX && s.phase<rate);
+            if(p>1) assert(out[0]==4600 && out[n-1]==4600);
+            depth+=n;
+            if(depth>high) high=depth;
+        }
+        remainder+=(uint64_t)16000*128*5*(1000000+ppm);
+        unsigned used=(unsigned)(remainder/divisor);
+        remainder%=divisor;
+        assert(depth>=used);
+        depth-=used;
+        if(depth<low) low=depth;
+    }
+    if(feedback) assert(low>250 && high<=2048);
+    else assert(high>2048);
+    printf("Clock %u ppm %d trim %d min %u max %u\n",rate,ppm,feedback,low,high);
+}
+
 int main(void)
 {
+    pool_test();
+    drift_test(44100,-600,0);
+    const unsigned rates[]={16000,32000,44100,48000};
+    for (unsigned k=0;k<4;k++) {
+        drift_test(rates[k],-600,1);
+        drift_test(rates[k],600,1);
+    }
+    puts("PASS six-minute A2DP clock skew, bounded PWM queue at four rates");
     BtPcm invalid;
     assert(bt_pcm_init(&invalid,8000)<0);
     conversion(16000); conversion(32000); conversion(44100); conversion(48000);

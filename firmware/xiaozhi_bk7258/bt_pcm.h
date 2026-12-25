@@ -4,8 +4,12 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
+/* 128 input samples at 16 kHz need at most 129 output slots even at
+ * the positive limit, including the previous packet's fractional phase. */
+enum { BT_PCM_MAX=129, BT_NOMINAL=16000, BT_TRIM=32 };
 typedef struct {
     unsigned rate, phase, head;
+    int depth_q7,step;
     int16_t delay[32];
     int previous;
     const int16_t *fir;
@@ -27,9 +31,26 @@ static inline int bt_pcm_init(BtPcm *state, unsigned rate)
     default: return -1;
     }
     state->rate=rate;
+    state->step=BT_NOMINAL;
+    state->depth_q7=1280*128;
     return 0;
 }
 
+/* The phone and PWM timer use independent clocks. Average the output
+ * backlog over 128 SBC frames. Keep a dead band to ignore packet bursts
+ * and correct long-term skew by at most 0.2%, without resetting phase. */
+static inline void bt_pcm_track(BtPcm *s,unsigned pending)
+{
+    int depth=pending>2048?2048:(int)pending;
+    s->depth_q7+=depth-s->depth_q7/128;
+    int error=s->depth_q7/128-1280;
+    int trim=error>96?(error-96)/16:error< -96?(error+96)/16:0;
+    if (trim>BT_TRIM) trim=BT_TRIM;
+    if (trim< -BT_TRIM) trim=-BT_TRIM;
+    s->step=BT_NOMINAL-trim;
+}
+
+/* After bt_pcm_track(), out must hold BT_PCM_MAX samples. */
 static inline unsigned bt_pcm_convert(BtPcm *s, const int16_t *src, unsigned count,
                                       unsigned channels, int16_t *out)
 {
@@ -37,18 +58,20 @@ static inline unsigned bt_pcm_convert(BtPcm *s, const int16_t *src, unsigned cou
     unsigned n=0;
     for (unsigned i=0;i<count;++i) {
         int a=channels==1 ? src[i] : ((int)src[2*i]+src[2*i+1])/2;
-        if (!s->fir) { out[n++]=(int16_t)a; continue; }
-        s->head=(s->head+1)&31;
-        s->delay[s->head]=a;
-        int32_t sum=0;
-        for (unsigned j=0;j<25;++j) sum+=s->delay[(s->head-j)&31]*(int)s->fir[j];
-        int value=sum/32768;
-        if (value>32767) value=32767;
-        if (value< -32768) value=-32768;
-        s->phase+=16000;
-        if (s->phase>=s->rate) {
+        int value=a;
+        if (s->fir) {
+            s->head=(s->head+1)&31;
+            s->delay[s->head]=a;
+            int32_t sum=0;
+            for (unsigned j=0;j<25;++j) sum+=s->delay[(s->head-j)&31]*(int)s->fir[j];
+            value=sum/32768;
+            if (value>32767) value=32767;
+            if (value< -32768) value=-32768;
+        }
+        s->phase+=(unsigned)s->step;
+        while (s->phase>=s->rate) {
             s->phase-=s->rate;
-            out[n++]=(int16_t)(value+(s->previous-value)*(int)s->phase/16000);
+            out[n++]=(int16_t)(value+(s->previous-value)*(int)s->phase/s->step);
         }
         s->previous=value;
     }

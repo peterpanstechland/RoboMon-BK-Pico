@@ -38,6 +38,20 @@ The [BK7258](https://www.bekencorp.com/en/goods/detail/cid/60.html) supports 2.4
 
 The standalone serial command **ap_cmd xz bt** reports status. Replace bt with bton to enter or btoff to exit. MODE 0 is idle, 1 is waiting, 2 is connected, 3 has an active decoder and 4 indicates an initialization error. FRAMES counts decoded SBC frames accepted by the output. DROPS includes queue, parser and output failures. The sample played phone audio with a rising frame count. F2 replayed both channels clearly after exit. F5 reopened speaker mode.
 
+### TURN 21 · Diagnosing long Bluetooth sessions
+
+Small differences between the phone's SBC delivery clock and the PWM clock can build up over minutes. The [resampler](../../firmware/xiaozhi_bk7258/bt_pcm.h) follows average speaker queue depth and corrects its conversion ratio by at most ±0.2%. The hardware stays at 16 kHz. The [receiver](../../firmware/picocalc_bk7258/ap/speaker.c) copies each packet into a fixed buffer and queues a pointer. The communications core and watchdog configuration are unchanged.
+
+Run `ap_cmd xz bt` during playback or after exit. If a boot screen appears, read the counters before cycling power. A new boot replaces the previous reset reasons.
+
+| Serial message | Fields in order |
+| --- | --- |
+| `HEALTH` | Uptime in ms, AP reset code, CP reset code, current and minimum free heap, current and minimum free PSRAM, XiaoZhi reply packet count |
+| `BTLINK PWM` | Pending output samples before the last conversion, correction relative to the nominal step of 16000. A negative correction drains a backlog |
+| `BTLINK FLOW` | Occupied buffers, peak occupancy, full queue or pool events, invalid input or decode failures, output failures, A2DP disconnect reason plus one, ACL disconnect reason plus one |
+
+Up to ten buffers can be queued and one held by the decoder. A zero disconnect field means the event has not occurred. A2DP values 1 and 2 indicate normal and abnormal disconnects respectively. The [pinned SDK](build.md) defines CP reset code 16 as `RESET_SOURCE_NMI_WDT` in `cp/include/components/system.h`. This identifies the reset class. Locating the stalled task requires additional evidence. Treat packet drops and device resets as separate observations.
+
 ### TURN 20 · Reading the turntable
 
 The cyan label indicates pairing with a countdown. Purple means connected and waiting for playback. Once audio frames arrive, the tonearm drops and markers orbit the gold skull. The arm parks on the next refresh after decoding stops or 400 ms pass without new frames. Some phones keep sending silence when paused. In that case the markers can keep moving while the meters fade to zero.
