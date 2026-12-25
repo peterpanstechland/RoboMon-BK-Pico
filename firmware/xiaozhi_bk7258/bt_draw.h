@@ -1,6 +1,39 @@
 #pragma once
 #include "wake_ui.h"
 
+static const char *wake_feedback(unsigned note)
+{
+    switch (note) {
+    case WH_SHORT: return "声音太短，请完整说四个字";
+    case WH_LONG: return "声音过长，说完请停顿";
+    case WH_WEAK: return "声音太轻，请靠近一点";
+    case WH_SPEED: return "两遍时长不同，请平稳地说";
+    case WH_DIFFERENT: return "两遍发音不同，请再说一遍";
+    case WH_TIMEOUT: return "没有听到口令";
+    default: return "请安静准备";
+    }
+}
+
+static void draw_enrollment(unsigned page)
+{
+    unsigned note=wake_note;
+    bool say=page==WK_SAY1 || page==WK_SAY2;
+    bool second=page==WK_PREP2 || page==WK_SAY2;
+    unsigned ink=say?MINT:note?ORANGE:BLUE;
+    phrase(160,58,16,EDGE,"本地开麦  ·  学习口令");
+    pixel_text(127,90,second?"2/2":"1/2",4,ink);
+    if (say) phrase(160,139,16,WHITE,"现在请说“返回小智”");
+    else if (note) phrase(160,139,16,ink,wake_feedback(note));
+    else phrase(160,139,16,EDGE,second?"已收到第一遍，准备第二遍":"请稍等，看到提示再说");
+    unsigned level=wake_meter;
+    for (unsigned i=0;i<24;i++)
+        box(29+i*11,181,8,12,level>24+i*i*4?ink:FAINT);
+    const char *next=second?"只需再说第二遍":"只需再说第一遍";
+    phrase(160,220,16,GRAY,say?"自然说一遍，说完停一下":note?next:"无需再按 F6");
+    box(16,268,288,1,FAINT);
+    left_text(18,284,16,EDGE,"F5 / Esc 退出学习并返回");
+}
+
 static void wake_hint(void)
 {
     unsigned page=wake_page;
@@ -12,7 +45,7 @@ static void wake_hint(void)
     case WK_SAY2: hint="请说“返回小智”  2/2"; break;
     case WK_SAVED: hint="已保存  ·  即将开始监听"; break;
     case WK_LISTEN: hint="本地监听“返回小智”"; break;
-    case WK_RETRY: hint="未学会  ·  F6 重新学习"; break;
+    case WK_RETRY: hint=wake_feedback(wake_note); break;
     case WK_PAUSE: hint="请先暂停播放，再按 F6"; break;
     case WK_CONFIRM: hint="再按 F7 清除本机口令"; break;
     case WK_ERASED: hint="口令已清除  ·  麦克风已关"; break;
@@ -31,6 +64,11 @@ static void draw_bt(const PanelView *v)
     pixel_text(18,15,">_",2,INK);
     pixel_text(51,15,"ROBOMON",2,WHITE);
     pixel_text(190,15,"BT / A2DP",2,accent);
+    unsigned page=wake_page;
+    if (panel_bt!=5 && page>=WK_PREP1 && page<=WK_SAY2) {
+        draw_enrollment(page);
+        return;
+    }
     box(16,43,30,2,accent);
     phrase(160,62,16,accent,panel_bt==1?"蓝牙音箱 · 等待配对":
             panel_bt==2?"蓝牙音箱 · 已连接":panel_bt==3?"蓝牙音箱 · 正在播放":"正在退出蓝牙");
@@ -54,7 +92,13 @@ static void draw_bt(const PanelView *v)
         else snprintf(line,sizeof line,"已暂停或等待手机音频");
         phrase(160,212,16,EDGE,wake_page==WK_LISTEN && panel_bt==2?"F6 重新学习    F7 清除口令":line);
     }
-    if (panel_bt!=5) wake_hint();
+    if (panel_bt!=5) {
+        if (page==WK_RETRY) {
+            box(16,205,288,28,INK);
+            phrase(160,212,16,GRAY,"已停止学习  ·  按 F6 重试");
+        }
+        wake_hint();
+    }
     box(16,268,288,1,FAINT);
     left_text(18,284,16,EDGE,"F5 / Esc 返回小智");
     snprintf(line,sizeof line,"V/B  %02d",v->volume);

@@ -7,7 +7,8 @@
 #include <string.h>
 
 enum { WK_N=320, WK_FFT=512, WK_BANDS=18, WK_DIM=12, WK_ROWS=32,
-       WK_MIN=18, WK_MAX=110, WK_END=19, WK_VERSION=1 };
+       WK_MIN=18, WK_MAX=110, WK_END=27, WK_VERSION=1,
+       WK_LEAD=3, WK_TRAIN_MIN=26, WK_PAIR_LIMIT=460 };
 
 typedef struct {
     uint8_t frames;
@@ -28,7 +29,10 @@ typedef struct {
 typedef struct {
     unsigned count, voiced, gap;
     bool blocked;
-    float features[WK_MAX][WK_DIM];
+    /* Store only features. Keep the silence budget separate from the
+     * maximum phrase length so a slow last syllable still has room. */
+    unsigned lead;
+    float features[WK_MAX+WK_END][WK_DIM];
 } WakeSpan;
 
 static void wake_tables(WakeTables *t)
@@ -118,7 +122,11 @@ static bool wake_compress(const WakeSpan *s, WakePrint *p)
     return variation>WK_ROWS*3;
 }
 
-/* A continuous sound must end before another candidate starts. */
+/* Hang on to 60 ms of onset features. With a physical mic on a quiet
+ * speaker, fricatives can predate the first loud vowel. Short transients
+ * are ignored so neither a key click nor a breath cancels enrollment. */
+enum { WK_SHORT=-1, WK_LONG=-2, WK_WEAK=-3 };
+
 static int wake_feed(WakeSpan *s, const WakeTables *t, const int16_t *pcm,
                      bool voice, WakePrint *p)
 {
@@ -127,18 +135,37 @@ static int wake_feed(WakeSpan *s, const WakeTables *t, const int16_t *pcm,
         else if (++s->gap>=WK_END) memset(s,0,sizeof *s);
         return 0;
     }
-    if (!s->count && !voice) return 0;
+    if (!s->count && !voice) {
+        if (s->lead==WK_LEAD) {
+            memmove(s->features,s->features+1,(WK_LEAD-1)*sizeof s->features[0]);
+            s->lead--;
+        }
+        wake_features(t,pcm,s->features[s->lead++]);
+        return 0;
+    }
+    if (!s->count) s->count=s->lead;
     if (voice) { s->voiced++; s->gap=0; }
     else ++s->gap;
-    if (s->gap>=WK_END || (s->voiced<3 && s->gap>=4)) {
-        int rc=wake_compress(s,p)?1:(s->voiced>=5?-1:0);
+    if (s->gap>=WK_END || (s->voiced<3 && s->gap>=5)) {
+        unsigned n=s->count+1-s->gap;
+        int rc=0;
+        if (s->voiced>=5) {
+            if (n<WK_MIN) rc=WK_SHORT;
+            else {
+                /* Keep two frames of quiet release, excluding the long
+                 * silence used to decide where the phrase ended. */
+                s->count=n+2<=WK_MAX?n+2:WK_MAX;
+                s->gap=0;
+                rc=wake_compress(s,p)?1:WK_WEAK;
+            }
+        }
         memset(s,0,sizeof *s);
         return rc;
     }
-    if (s->count==WK_MAX) {
+    if (voice && s->count>=WK_MAX) {
         memset(s,0,sizeof *s);
         s->blocked=true;
-        return -1;
+        return WK_LONG;
     }
     wake_features(t,pcm,s->features[s->count++]);
     return 0;
@@ -191,7 +218,7 @@ static unsigned wake_limit(const WakeRecord *r)
 {
     if (r->version!=WK_VERSION || r->check!=wake_checksum(r)) return 0;
     unsigned pair=wake_distance(&r->sample[0],&r->sample[1]);
-    if (pair>460) return 0;
+    if (pair>WK_PAIR_LIMIT) return 0;
     unsigned limit=100+pair*4/5;
     return limit<250?250:limit>440?440:limit;
 }

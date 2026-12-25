@@ -8,3 +8,5 @@ enum WakePage {
     WK_START
 };
 static _Atomic unsigned wake_page;
+enum WakeHint { WH_NONE, WH_SHORT, WH_LONG, WH_WEAK, WH_SPEED, WH_DIFFERENT, WH_TIMEOUT };
+static _Atomic unsigned wake_note, wake_meter;

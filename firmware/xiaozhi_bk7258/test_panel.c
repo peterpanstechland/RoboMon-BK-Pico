@@ -40,6 +40,10 @@ int main(void)
     panel_bt=2;
     wake_page=WK_SAY2;
     snapshot("wake-learn");
+    wake_page=WK_PREP2;
+    wake_note=WH_SPEED;
+    snapshot("wake-repeat");
+    wake_note=WH_NONE;
     wake_page=WK_OFF;
     panel_bt=5;
     snapshot("leaving");

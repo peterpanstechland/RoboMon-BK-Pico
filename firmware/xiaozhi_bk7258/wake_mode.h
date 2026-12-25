@@ -8,7 +8,9 @@ typedef struct {
     WakeTables tables;
     WakeSpan span;
     WakeRecord draft;
-    WakePrint candidate;
+    WakePrint candidate, alternate;
+    unsigned attempt;
+    bool playback;
 } WakeWork;
 static WakeWork *wk;
 static WakeRecord wake_saved;
@@ -42,10 +44,15 @@ static void wake_close(void)
 {
     if (wake_mic) local_mic_end();
     wake_mic=false;
+    wake_note=WH_NONE;
+    wake_meter=0;
     if (wk) {
         scrub(&wk->span,sizeof wk->span);
         scrub(&wk->candidate,sizeof wk->candidate);
         scrub(&wk->draft,sizeof wk->draft);
+        scrub(&wk->alternate,sizeof wk->alternate);
+        wk->attempt=0;
+        wk->playback=false;
     }
     wake_show(WK_OFF);
 }
@@ -70,6 +77,9 @@ static void wake_open(bool learn)
         wake_show(WK_FAULT);
         return;
     }
+    /* This starts only the local sample conditioner. There is no encoder
+     * or transport in this path. During playback we still need dual AEC. */
+    uplink_start();
     wake_mic=true;
     wake_show(learn?WK_PREP1:WK_LISTEN);
     pc_log(learn?"WAKE LEARN":"WAKE LISTEN");
@@ -129,9 +139,29 @@ static void wake_store(void)
         return;
     }
     scrub(r,sizeof *r);
+    scrub(&wk->alternate,sizeof wk->alternate);
+    wake_note=WH_NONE;
     wake_show(WK_SAVED);
     pc_log("WAKE SAVED");
     wake_report();
+}
+
+/* Retry only the current slot. If a plausible but clipped first example
+ * does not agree with the next one, keep both in RAM and accept a pair
+ * only when a new example agrees with one of them. The record stays v1. */
+static void wake_repeat(unsigned page,unsigned note)
+{
+    char msg[48];
+    snprintf(msg,sizeof msg,"WAKE REPEAT %u %u %u",page==WK_SAY2?2u:1u,note,wk->attempt);
+    pc_log(msg);
+    if (++wk->attempt>=4) {
+        wake_retry(WK_RETRY);
+        wake_note=note;
+        return;
+    }
+    memset(&wk->span,0,sizeof wk->span);
+    wake_note=note;
+    wake_show(page==WK_SAY1?WK_PREP1:WK_PREP2);
 }
 
 static bool wake_candidate(unsigned page)
@@ -139,13 +169,27 @@ static bool wake_candidate(unsigned page)
     char msg[80];
     WakePrint *p=&wk->candidate;
     if (page==WK_SAY1 || page==WK_SAY2) {
+        WakePrint *first=&wk->draft.sample[0];
         unsigned index=page==WK_SAY2;
-        wk->draft.sample[index]=*p;
-        snprintf(msg,sizeof msg,"WAKE SAMPLE %u %u %u",index+1,p->frames,
-                 index?wake_distance(&wk->draft.sample[0],p):0);
+        unsigned score=index?wake_distance(first,p):0;
+        unsigned other=index && wk->alternate.frames?wake_distance(&wk->alternate,p):4096;
+        snprintf(msg,sizeof msg,"WAKE SAMPLE %u %u %u %u",index+1,p->frames,score,other);
         pc_log(msg);
-        if (!index) wake_show(WK_PREP2);
-        else wake_store();
+        if (p->frames<WK_TRAIN_MIN) {
+            wake_repeat(page,WH_SHORT);
+        } else if (!index) {
+            *first=*p;
+            wk->attempt=0;
+            wake_note=WH_NONE;
+            wake_show(WK_PREP2);
+        } else if (score>WK_PAIR_LIMIT && other>WK_PAIR_LIMIT) {
+            wk->alternate=*p;
+            wake_repeat(page,score==4096?WH_SPEED:WH_DIFFERENT);
+        } else {
+            if (other<score) *first=wk->alternate;
+            wk->draft.sample[1]=*p;
+            wake_store();
+        }
         return false;
     }
     unsigned a=wake_distance(&wake_saved.sample[0],p);
@@ -179,26 +223,39 @@ static bool wake_poll(unsigned state)
     }
     int16_t pcm[WK_N];
     unsigned level=0;
-    int voice=capture_tick(pcm,&level);
+    bool playback=state==3;
+    if (wk->playback!=playback) {
+        /* Do not compare a candidate spliced across two input paths. */
+        memset(&wk->span,0,sizeof wk->span);
+        if (!playback) uplink_start();
+        wk->playback=playback;
+    }
+    int voice=playback?capture_tick(pcm,&level):uplink_tick(pcm,&level);
     if (voice<0) {
         if (voice<-1) wake_retry(WK_FAULT);
         return false;
     }
     wake_blocks++;
+    unsigned last=wake_meter;
+    wake_meter=level>last?level:last*3/4;
     int result=0;
     if (page==WK_PREP1 || page==WK_PREP2 || page==WK_SAVED) {
-        if (elapsed>=1100)
+        if (elapsed>=(wake_note?1600u:1100u)) {
+            wake_note=WH_NONE;
             wake_show(page==WK_PREP1?WK_SAY1:page==WK_PREP2?WK_SAY2:WK_LISTEN);
-    } else if (page!=WK_LISTEN && elapsed>10000) {
+        }
+    } else if (page!=WK_LISTEN && elapsed>10000 && (!wk->span.count || elapsed>13000)) {
         wake_retry(WK_RETRY);
+        wake_note=WH_TIMEOUT;
     } else if (page!=WK_LISTEN || elapsed>=400) {
-        bool near=voice && (state!=3 || capture_local());
+        bool near=voice && (!playback || capture_local());
         result=wake_feed(&wk->span,&wk->tables,pcm,near,&wk->candidate);
     }
     scrub(pcm,sizeof pcm);
     bool match=false;
     if (result>0) match=wake_candidate(page);
-    else if (result<0 && page!=WK_LISTEN) wake_retry(WK_RETRY);
+    else if (result<0 && page!=WK_LISTEN)
+        wake_repeat(page,result==WK_LONG?WH_LONG:result==WK_WEAK?WH_WEAK:WH_SHORT);
     if (result) scrub(&wk->candidate,sizeof wk->candidate);
     return match;
 }

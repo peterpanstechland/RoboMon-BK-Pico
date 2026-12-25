@@ -43,6 +43,19 @@ static int capture_tick(int16_t *p,unsigned *level)
     *level=0;
     return 0;
 }
+static unsigned quiet_reads, playback_reads;
+static int uplink_tick(int16_t *p,unsigned *level)
+{
+    quiet_reads++;
+    return capture_tick(p,level);
+}
+static void uplink_start(void) {}
+static int echo_tick(int16_t *p,unsigned *level)
+{
+    playback_reads++;
+    return capture_tick(p,level);
+}
+#define capture_tick echo_tick
 #define capture_local() 0
 #include "wake_mode.h"
 
@@ -73,11 +86,13 @@ int main(void)
     WakeSpan span={0};
     for (unsigned i=0;i<200;i++)
         assert(!wake_feed(&span,&wk->tables,silence,false,&wk->candidate));
+    assert(span.lead==WK_LEAD && !span.count);
+    memset(&span,0,sizeof span);
     /* Even if the VAD gets stuck high, an unbroken sound cannot trigger
      * repeatedly. It must end before the next attempt. */
     for (unsigned i=0;i<WK_MAX;i++)
         assert(!wake_feed(&span,&wk->tables,silence,true,&wk->candidate));
-    assert(wake_feed(&span,&wk->tables,silence,true,&wk->candidate)==-1);
+    assert(wake_feed(&span,&wk->tables,silence,true,&wk->candidate)==WK_LONG);
     assert(span.blocked);
     for (unsigned i=0;i<WK_END;i++)
         assert(!wake_feed(&span,&wk->tables,silence,false,&wk->candidate));
@@ -86,6 +101,14 @@ int main(void)
     assert(!wake_compress(&span,&wk->candidate));
     assert(!wake_length(25,60) && wake_length(50,48));
     assert(!wake_accept(0,0,0) && !wake_accept(100,400,250));
+    /* A 380 ms fragment must not poison the pair. Replay the lengths
+     * seen on the PicoCalc, then give two complete examples. */
+    pattern(&span,19,false);
+    assert(wake_compress(&span,&wk->candidate));
+    assert(!wake_candidate(WK_SAY1) && wake_note==WH_SHORT && !saved_size);
+    assert(wake_page==WK_PREP1 && opened);
+    ticks+=1700;
+    assert(!wake_poll(1) && wake_page==WK_SAY1 && !wake_note);
     pattern(&span,43,false);
     for (unsigned i=1;i<WK_END;i++)
         assert(!wake_feed(&span,&wk->tables,silence,false,&wk->candidate));
@@ -93,7 +116,13 @@ int main(void)
     assert(!wake_candidate(WK_SAY1) && !saved_size && wake_page==WK_PREP2);
     ticks+=1200;
     assert(!wake_poll(2) && wake_page==WK_SAY2);
-    pattern(&span,50,false);
+    WakePrint first=wk->draft.sample[0];
+    wake_repeat(WK_SAY2,WH_SHORT);
+    assert(opened && wake_page==WK_PREP2 && !saved_size);
+    assert(!memcmp(&first,&wk->draft.sample[0],sizeof first));
+    ticks+=1700;
+    assert(!wake_poll(2) && wake_page==WK_SAY2);
+    pattern(&span,40,false);
     assert(wake_compress(&span,&wk->candidate));
     assert(!wake_candidate(WK_SAY2) && saved_size && wake_page==WK_SAVED);
     unsigned limit=wake_threshold;
@@ -110,10 +139,29 @@ int main(void)
     pattern(&span,50,true);
     assert(wake_compress(&span,&wk->candidate));
     assert(!wake_candidate(WK_LISTEN));
+    assert(!wake_poll(2));
     pattern(&wk->span,55,false);
     ticks+=500;
     for (unsigned i=1;i<WK_END;i++) assert(!wake_poll(2));
     assert(wake_poll(2) && wake_hits==1);
+    wake_close();
+    /* One bad first attempt followed by two matching examples. */
+    wake_learn(2);
+    pattern(&span,30,true);
+    assert(wake_compress(&span,&wk->candidate));
+    assert(!wake_candidate(WK_SAY1));
+    pattern(&span,55,false);
+    assert(wake_compress(&span,&wk->candidate));
+    assert(!wake_candidate(WK_SAY2) && wake_note==WH_SPEED && opened);
+    assert(wake_threshold==limit && wk->alternate.frames==55);
+    pattern(&span,54,false);
+    assert(wake_compress(&span,&wk->candidate));
+    assert(!wake_candidate(WK_SAY2) && wake_page==WK_SAVED);
+    assert(wake_saved.sample[0].frames==55 && wake_saved.sample[1].frames==54);
+    limit=wake_threshold;
+    ticks+=1200;
+    assert(!wake_poll(3) && wake_page==WK_LISTEN);
+    assert(quiet_reads && playback_reads);
     wake_close();
     wake_learn(2);
     assert(!wake_poll(3) && !opened && wake_page==WK_PAUSE);
@@ -121,7 +169,11 @@ int main(void)
     ticks+=1200;
     assert(!wake_poll(2));
     ticks+=10100;
-    assert(!wake_poll(2) && !opened && wake_page==WK_RETRY);
+    assert(!wake_poll(2) && !opened && wake_page==WK_RETRY && wake_note==WH_TIMEOUT);
+    wake_learn(2);
+    for (unsigned i=0;i<4;i++) wake_repeat(WK_SAY1,WH_SHORT);
+    assert(!opened && wake_page==WK_RETRY && wake_threshold==limit);
+    puts("PASS wake fragments, retained first, best pair, retry limit, mic routing");
     wake_learn(2);
     panel_bad=3;
     assert(!wake_poll(2) && !opened && wake_page==WK_FAULT);
