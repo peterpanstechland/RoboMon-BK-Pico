@@ -1305,7 +1305,7 @@ static void worker(void *arg)
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 19");
+    pc_log("XZ / TURN 20");
     voice_health();
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();

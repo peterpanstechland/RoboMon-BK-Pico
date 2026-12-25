@@ -23,13 +23,13 @@ Press **F1** to start a conversation. Mint eyes indicate listening. The left and
 
 ## PC2.1 · F5 Bluetooth speaker
 
-![Pairing](../../assets/xz-pc21-pair.png) ![Playback](../../assets/xz-pc21-playing.png)
+![TURN 20 pairing, connected and streaming](../../assets/xz-turn20-deck.png)
 
 The previews use example counters. PC2.1 uses an [extended USB-only build](build.md). PC2 remains separately buildable.
 
 1. Press **F1** when XiaoZhi is ready. Wait for 正在聆听 and say **“进入蓝牙音箱”**. Pause or press F1 to submit. The board switches on receipt of the speech recognition result, before the assistant speaks. **F5** also opens the speaker from standby or during a conversation.
 2. Select **RoboMon Audio** on your phone within 120 seconds. Only open pairing when needed. Forget a stale phone pairing if necessary.
-3. Start with the wheel and phone volume low. Select the device for media output. V/B changes digital volume. The display shows input rate, decoded frames and drops. F5 or Esc disconnects and waits for the decoder to release PWM. If Wi-Fi was up it will attempt to reconnect. Wait for 小智就绪, then press F1 to start a new conversation.
+3. Start with the wheel and phone volume low. Select the device for media output. V/B changes digital volume. The deck shows the input rate. Press **F8** to see details and press it again to return. F5 or Esc disconnects and waits for the decoder to release PWM. If Wi-Fi was up it will attempt to reconnect. Wait for 小智就绪, then press F1 to start a new conversation.
 4. [Classic Bluetooth A2DP](../../firmware/picocalc_bk7258/ap/speaker.c) accepts SBC. The [resampler](../../firmware/xiaozhi_bk7258/bt_pcm.h) handles 16, 32, 44.1 and 48 kHz, mixes stereo, filters higher rates and feeds both speakers the same 16 kHz signal. This mode has no headset microphone. The standalone diagnostics still route Bluetooth to J9.
 
 The [command matcher](../../firmware/xiaozhi_bk7258/speaker_request.h) accepts complete Chinese requests such as “切换到蓝牙音箱模式” or “打开蓝牙音响”. It ignores assistant replies and questions such as “怎么进入蓝牙音箱”. Voice entry requires an online recognition result. Speaker mode pauses Wi-Fi. Both microphones stay off by default until you enroll a phrase.
@@ -37,6 +37,16 @@ The [command matcher](../../firmware/xiaozhi_bk7258/speaker_request.h) accepts c
 The [BK7258](https://www.bekencorp.com/en/goods/detail/cid/60.html) supports 2.4 GHz single-band Wi-Fi 6 (802.11b/g/n/ax). The CP enables WIFI6 and WIFI6_CODE_STACK. A 5 GHz-only network will not appear. After receiving an IP the application queries SDK support mode. A value of 2 indicates HE support. It does not measure throughput or per-packet modulation.
 
 The standalone serial command **ap_cmd xz bt** reports status. Replace bt with bton to enter or btoff to exit. MODE 0 is idle, 1 is waiting, 2 is connected, 3 has an active decoder and 4 indicates an initialization error. FRAMES counts decoded SBC frames accepted by the output. DROPS includes queue, parser and output failures. The sample played phone audio with a rising frame count. F2 replayed both channels clearly after exit. F5 reopened speaker mode.
+
+### TURN 20 · Reading the turntable
+
+The cyan label indicates pairing with a countdown. Purple means connected and waiting for playback. Once audio frames arrive, the tonearm drops and markers orbit the gold skull. The arm parks on the next refresh after decoding stops or 400 ms pass without new frames. Some phones keep sending silence when paused. In that case the markers can keep moving while the meters fade to zero.
+
+The mirrored [meters](../../firmware/xiaozhi_bk7258/bt_bands.h) show the same 16 kHz mono PCM accepted by the speaker queue. From the disc outward the band centers are 94, 172, 312, 562, 1000, 1780, 3150 and 5500 Hz. These readings represent digital signal levels. The title is the device name. The receiver does not fetch track titles, cover art or playback position.
+
+![Deck](../../assets/xz-pc21-playing.png) ![F8 details](../../assets/xz-pc21-detail.png)
+
+**F8** toggles the display without interrupting audio. Details include the SBC input rate, speaker output rate, decoded frame count, drops and peak level. Both views retain local listening status and V/B volume control. Voice enrollment takes priority over both views.
 
 ### Offline voice return
 

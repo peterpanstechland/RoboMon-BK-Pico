@@ -1,5 +1,7 @@
 /* Synthetic inputs only. Compare pre/post digital RMS, not acoustic SPL. */
 #include <assert.h>
+#include <math.h>
+#include "bt_bands.h"
 #include <stdio.h>
 #include <string.h>
 #include "playback_gain.h"
@@ -54,6 +56,40 @@ static void phone_test(void)
         }
     }
     puts("PASS A2DP output at four rates, volume bypass, gain, retry and restart");
+}
+
+/* Test the real decoder-to-PWM adapter at all supported rates. A
+ * synthetic sine should light its own band most strongly, and a pause
+ * must clear both the bars and the stored filter history. */
+static void spectrum_test(void)
+{
+    const unsigned centers[]={94,172,312,562,1000,1780,3150,5500};
+    const unsigned rates[]={16000,32000,44100,48000};
+    int16_t src[128];
+    playback_volume=12;
+    for (unsigned r=0;r<4;r++) {
+        for (unsigned k=0;k<8;k++) {
+            unsigned rate=rates[r];
+            assert(!rm_stream_start(rate) && !bt_spectrum());
+            for (unsigned i=0;i<rate/4;i+=128) {
+                for (unsigned j=0;j<128;j++)
+                    src[j]=(int16_t)(7000*sin(6.283185307179586*centers[k]*(i+j)/rate));
+                assert(rm_stream_push(src,128,1)==128);
+            }
+            unsigned mask=bt_spectrum(), dominant=(mask>>(4*k))&15;
+            assert(dominant>=9);
+            for (unsigned i=0;i<8;i++)
+                if (i!=k) assert(((mask>>(4*i))&15)<dominant);
+            if (!k) {
+                memset(src,0,sizeof src);
+                for (unsigned i=0;i<rate;i+=128) assert(rm_stream_push(src,128,1)==128);
+                assert(!bt_spectrum());
+            }
+            rm_stream_stop();
+            assert(!bt_spectrum());
+        }
+    }
+    puts("PASS 8 live display bands at 4 input rates, silence, stop and restart");
 }
 
 static unsigned rms(const int16_t *p,unsigned n)
@@ -204,6 +240,7 @@ int main(void)
     assert(!tone[0] && !tone[3839]);
     printf("PASS reference RMS %u -> %u, peak %d\n",rms(old,3840),rms(tone,3840),tone[164]);
     phone_test();
+    spectrum_test();
     stream_test(PLAY_REPLY,320);
     stream_test(PLAY_PHONE,46);
     stream_test(PLAY_PHONE,43);

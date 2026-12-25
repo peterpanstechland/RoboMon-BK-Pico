@@ -152,6 +152,8 @@ static void ui_press(unsigned key)
         if (key==K_ESC || key==F5_KEY) ui_command("btoff");
         if (key==F6_KEY) ui_command("btlearn");
         if (key==F7_KEY) ui_command("btclear");
+        if (key==F8_KEY && ui_bt!=5 && !bt_learning(wake_page))
+            bt_detail=!bt_detail;
         if (key=='b' || key=='B') ui_command("up");
         if (key=='v' || key=='V') ui_command("down");
         return;
@@ -271,6 +273,10 @@ static void display_worker(void *arg)
     int prev=-1,full=1,blink=0,oldvol=-1,oldbat=-2,charging=0,oldwifi=-1;
     int prevkey=-1,oldlink=-1;
     unsigned oldface=FACE_NEUTRAL;
+#ifdef XZ_BT
+    unsigned last_media=0,last_deck=0,bands_seen=0;
+    bool old_detail=false;
+#endif
     unsigned oldmenu=0,oldchan=0,oldstore=0;
     for(;;){
         unsigned now=pc_now();
@@ -315,7 +321,10 @@ static void display_worker(void *arg)
             menu.typed=0;
             switch_page(&menu,HOME);
         }
-        if (ui_bt!=panel_bt || (ui_bt && now-draw>=200)) changed=1;
+        if (!ui_bt || ui_bt==5 || bt_learning(wake_page)) bt_detail=false;
+        if (old_detail!=bt_detail || ui_bt!=panel_bt ||
+            (ui_bt && now-draw>=(ui_bt==3 && !bt_detail?105u:200u)))
+            changed=1;
         if (menu.page==WAKE_SETUP && now-draw>=140) changed=1;
         if (panel_monitor!=call_ui.monitor || panel_paused!=call_ui.paused) changed=1;
 #endif
@@ -336,10 +345,15 @@ static void display_worker(void *arg)
 #ifdef XZ_BT
             panel_monitor=call_ui.monitor;
             panel_paused=call_ui.paused;
+            unsigned previous_bt=panel_bt;
             panel_bt=ui_bt;
             panel_hz=rm_speaker_rate();
             panel_seconds=rm_speaker_seconds();
-            panel_frames=rm_speaker_frames();
+            unsigned frames=rm_speaker_frames();
+            if (panel_bt==3 && (previous_bt!=3 || frames!=panel_frames)) last_media=now;
+            panel_moving=panel_bt==3 && frames && now-last_media<400;
+            panel_bands=panel_moving?bt_spectrum():0;
+            panel_frames=frames;
             panel_drops=rm_speaker_drops();
             panel_peak=rm_peak();
 #endif
@@ -355,6 +369,21 @@ static void display_worker(void *arg)
                 continue;
             }
             panel_bad=0;
+#ifdef XZ_BT
+            old_detail=bt_detail;
+            if (!panel_moving) bands_seen=0;
+            if (panel_bands && !bands_seen && !bt_detail) {
+                pc_log("DECK BANDS LIVE");
+                bands_seen=1;
+            }
+            unsigned deck=panel_bt?panel_bt+(bt_detail?10:0):0;
+            if (deck!=last_deck) {
+                char status[32];
+                snprintf(status,sizeof status,"DECK LCD %u",deck);
+                pc_log(status);
+                last_deck=deck;
+            }
+#endif
             if (mood!=oldface) {
                 char status[28];
                 snprintf(status,sizeof status,"FACE LCD %u",mood);

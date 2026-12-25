@@ -123,7 +123,10 @@ static const char *panel_link;
 #ifdef XZ_BT
 static unsigned panel_monitor,panel_paused;
 static unsigned panel_bt,panel_hz,panel_seconds,panel_frames,panel_drops,panel_peak;
-#include "bt_draw.h"
+#include "wake_ui.h"
+#include "bt_bands.h"
+static unsigned panel_bands;
+static bool panel_moving,bt_detail;
 #endif
 static const char *fit_line(const char *s)
 {
@@ -163,16 +166,39 @@ static void keycap(int x,const char *key,const char *name,unsigned accent)
     pixel_text(x+6,287,key,2,accent==FAINT?WHITE:INK);
     phrase(x+57,286,16,WHITE,name);
 }
+static void volume_bar(const PanelView *v,unsigned color)
+{
+    pixel_text(200,287,"V/B",2,GRAY);
+    for(int j=0;j<5;j++)box(245+5*j,298-3*j,3,4+3*j,v->volume>5*j?color:FAINT);
+    char n[12];
+    snprintf(n,sizeof n,"%02d",v->volume);
+    pixel_text(281,287,n,2,WHITE);
+}
+static void footer(void)
+{
+    box(0,273,320,47,GRID);
+    box(0,273,320,1,FAINT);
+}
+#ifdef XZ_BT
+static void topbar(const PanelView *v,unsigned color);
+#include "bt_draw.h"
+#endif
 static void topbar(const PanelView *v,unsigned color)
 {
     cut_box(14,11,27,20,4,color);
     pixel_text(16,14,">_",2,INK);
     pixel_text(49,14,"ROBOMON",2,WHITE);
-    for(int i=0;i<3;i++) {
-        box(191+i*6,24-i*5,4,4+i*5,v->wifi==2?MINT:STEEL);
+#ifdef XZ_BT
+    if (panel_bt) bt_mark(199,21,1,color);
+    else
+#endif
+    {
+        for(int i=0;i<3;i++) {
+            box(191+i*6,24-i*5,4,4+i*5,v->wifi==2?MINT:STEEL);
+        }
+        if(v->wifi!=2)
+            for(int i=0;i<15;i++) box(191+i,14+i,3,3,v->wifi==1?ORANGE:CORAL);
     }
-    if(v->wifi!=2)
-        for(int i=0;i<15;i++) box(191+i,14+i,3,3,v->wifi==1?ORANGE:CORAL);
     char n[12];
     if(v->battery<0) strcpy(n,"--");
     else snprintf(n,sizeof n,"%d%%",v->battery);
@@ -192,9 +218,11 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
     if (!mood && m==UI_WAIT) mood=FACE_THINKING;
     unsigned color=face_color(mood,m);
     box(0,0,320,320,INK);
-    topbar(v,menu.page?MINT:color);
 #ifdef XZ_BT
     if (panel_bt) { draw_bt(v); return; }
+#endif
+    topbar(v,menu.page?MINT:color);
+#ifdef XZ_BT
     if (menu.page==WAKE_SETUP && call_ui.training) {
         draw_enrollment(wake_page,true);
         return;
@@ -237,8 +265,7 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
         phrase(160,234,16,GRAY,m==UI_OFF?"F2 回听  F3 试音  F5 蓝牙":"F5 蓝牙音箱  F9 配网");
 #endif
     else phrase(160,234,16,GRAY,panel_hints[m]);
-    box(0,273,320,47,GRID);
-    box(0,273,320,1,FAINT);
+    footer();
     if(m==UI_REC || m==UI_PLAY || m==UI_TONE || m==UI_MIC) keycap(14,"F2","取消",color);
     else if(m==UI_READY) keycap(14,"F1","对话",color);
     else if(m==UI_LISTEN) keycap(14,"F1","发送",color);
@@ -248,9 +275,5 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
 #ifdef XZ_BT
     if (m==UI_LISTEN || m==UI_WAIT || m==UI_SPEAK) keycap(105,"F5","蓝牙",FAINT);
 #endif
-    pixel_text(200,287,"V/B",2,GRAY);
-    for(int j=0;j<5;j++)box(245+5*j,298-3*j,3,4+3*j,v->volume>5*j?color:FAINT);
-    char n[12];
-    snprintf(n,sizeof n,"%02d",v->volume);
-    pixel_text(281,287,n,2,WHITE);
+    volume_bar(v,color);
 }

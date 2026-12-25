@@ -32,7 +32,12 @@ def main():
     for name in ("home", "settings", "wifi", "list", "pair", "playing"):
         prefix = "xz-pc21" if name in ("pair", "playing") else "xz-pc2"
         frame("ui-" + name).save(output / f"{prefix}-{name}.png")
+    frame("ui-bt-detail").save(output / "xz-pc21-detail.png")
     pitch = SIZE + 16
+    deck = Image.new("RGB", (3 * pitch, pitch), (28, 28, 28))
+    for i, name in enumerate(("ui-pair", "ui-paired", "ui-wake-listen")):
+        deck.paste(frame(name), (8 + i * pitch, 8))
+    deck.save(output / "xz-turn20-deck.png")
     grid = Image.new("RGB", (3 * pitch, 3 * pitch), (28, 28, 28))
     for i, name in enumerate(SCENES):
         grid.paste(frame(name), (8 + (i % 3) * pitch, 8 + (i // 3) * pitch))

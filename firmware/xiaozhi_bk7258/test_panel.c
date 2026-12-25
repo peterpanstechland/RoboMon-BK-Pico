@@ -12,6 +12,49 @@ static void snapshot(const char *suffix)
     assert(f && fwrite(fb,2,320*320,f)==320*320);
     fclose(f);
 }
+#ifdef XZ_BT
+static unsigned deck_signature(unsigned elapsed)
+{
+    PanelView view={UI_OFF,0,68,0,12,0,elapsed,0,NULL,FACE_NEUTRAL};
+    draw_panel(fb,&view);
+    unsigned h=0;
+    for (int i=0;i<320*320;i++) h=33u*h+fb[i];
+    return h;
+}
+
+static void deck_test(void)
+{
+    /* Waiting and playback have distinct motion. A stalled or stopped
+     * stream must park the arm and ignore stale meter data. */
+    unsigned moving=deck_signature(0);
+    assert(moving!=deck_signature(105));
+    unsigned saved=panel_bands;
+    panel_bands=0;
+    assert(moving!=deck_signature(0));
+    panel_moving=false;
+    unsigned parked=deck_signature(0);
+    assert(parked!=moving);
+    panel_bands=saved;
+    assert(deck_signature(315)==parked);
+    panel_bt=2;
+    assert(deck_signature(0)==parked);
+    panel_bt=1;
+    assert(deck_signature(0)!=deck_signature(170));
+    panel_bt=3;
+    panel_moving=true;
+    bt_detail=true;
+    assert(deck_signature(0)!=moving);
+    bt_detail=false;
+    wake_page=WK_SAY1;
+    unsigned learn=deck_signature(0);
+    bt_detail=true;
+    assert(learn!=moving && deck_signature(0)==learn);
+    bt_detail=false;
+    wake_page=WK_OFF;
+    puts("PASS turntable motion, spectrum, idle, pairing, diagnostics and learning priority");
+}
+#endif
+
 int main(void)
 {
     NetworkView mock={.state=NW_LIST,.saved=true,.count=7,.ssid="RoboMon Studio"};
@@ -34,9 +77,19 @@ int main(void)
     panel_hz=44100;
     panel_frames=12000;
     panel_peak=18000;
+    panel_moving=true;
+    panel_bands=0x579b76ed;
     snapshot("playing");
+    deck_test();
+    bt_detail=true;
+    snapshot("bt-detail");
+    bt_detail=false;
+    panel_moving=false;
+    snapshot("bt-stalled");
+    panel_moving=true;
     wake_page=WK_LISTEN;
     snapshot("wake-listen");
+    panel_moving=false;
     panel_bt=2;
     wake_page=WK_SAY2;
     snapshot("wake-learn");

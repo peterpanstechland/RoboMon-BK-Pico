@@ -41,7 +41,7 @@ run(args.cc, '-DXZ_BT=1', '-std=c11', '-Wall', '-Wextra', '-Werror',
 run(work/'controls_bt.exe')
 run(args.cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
     '-I'+str(root/'out/picocalc/ap'), root/'test_playback.c', root/'bt_output.c',
-    '-o', work/'playback.exe')
+    '-lm', '-o', work/'playback.exe')
 run(work/'playback.exe')
 run(args.cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
     '-I'+str(root/'out/picocalc/ap'), root/'test_double_talk.c', '-o', work/'double_talk.exe')
