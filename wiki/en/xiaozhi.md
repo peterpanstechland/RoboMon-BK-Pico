@@ -53,22 +53,36 @@ Starting a scan, phone setup or network switch disconnects the prior session. A 
 
 ## Online conversation
 
-After obtaining an IP, press Enter to return. Follow any activation prompt on the device. Wait for 小智就绪 before F1. Speech ends after around 700 ms of silence following detected speech, or manually with F1. Continuous mode listens again after a reply. Esc ends the conversation. There is no local wake word.
+After obtaining an IP, press Enter to return. Follow any activation prompt on the device. Wait for 小智就绪 before F1. In MQTT mode the control connection stays open while idle. Press F1 to open the audio channel and wait for 聆听 before speaking. Esc closes the audio channel. In continuous mode the device submits the turn after about 1.2 seconds of quiet following sustained speech. Wait for 聆听 after each reply, then speak again. In single-turn mode the board ends the turn after about 700 ms of silence following speech. Press F1 while listening to submit early. Pressing F1 while waiting for a reply or during playback cancels the conversation. Esc ends the conversation. There is no local wake word.
 
 The default endpoint is https://api.tenclass.net/xiaozhi/ota/ . Registration submits device identifiers, application details, SSID, IP and radio status. Online sessions send encoded voice. The server supplies MQTT/UDP or WebSocket parameters. The application ignores remote firmware downloads.
 
 - [Audio](../../firmware/xiaozhi_bk7258/capture.c) processes two 16 kHz ADC channels in 20 ms frames. AEC v3 uses recent PWM compare history including digital volume and gaps. Analog wheel position is outside that reference. Tune delay with the actual assembly.
 - [Voice](../../firmware/xiaozhi_bk7258/voice.c) sends 60 ms mono Opus packets. A 24 kHz reply is resampled to 16 kHz. GP26/27 use P22/23 and a 40 kHz carrier. Normal interruption has 160 ms grace, four qualifying frames and up to 180 ms pre-roll.
 - [Network policy](../../firmware/xiaozhi_bk7258/network.h) runs on the voice task. The LCD uses a status snapshot. The [phone page](../../firmware/xiaozhi_bk7258/portal.html) is embedded during staging.
-- [Host tests](../../firmware/xiaozhi_bk7258/verify.py) exercise session events, settings, retries, error cases, 14 base screen states and nine additional frames. One PC2 sample passed AP readback, silent concurrent capture and streaming, left/right driver calls and a station scan. On the assembled carrier, F3 sounded on each side, both F2 recordings were intelligible and F4 controls worked. Real credentials, DHCP, activation, recognition and acoustic interruption remain to be verified.
+- [Host tests](../../firmware/xiaozhi_bk7258/verify.py) exercise session events, settings, retries, error cases, 14 base screen states and nine additional frames. One PC2 sample passed AP readback, silent concurrent capture and streaming, left/right driver calls and a station scan. On the assembled carrier, F3 sounded on each side, both F2 recordings were intelligible and F4 controls worked. On a provisioned PC2.1 TURN 5 device, the user confirmed two spoken replies, display updates and exit via Esc. The same audio channel logged 12 consecutive pairs of recognition and response events. Transcript accuracy and false interruption rates were not measured.
 
 On a standalone BK USB connection, use these commands individually. The offline pipe test discards captured frames and outputs digital zero. Scanning disconnects the current station.
 
 ~~~text
 ap_cmd xz status
 ap_cmd xz lcd
+ap_cmd xz turn
+ap_cmd xz speed
+ap_cmd xz panel
+ap_cmd xz linktest
 ap_cmd xz pipe
 ap_cmd xz tone
 ap_cmd xz scan
 ap_cmd xz leave
 ~~~
+
+### Checking a follow-up turn
+
+Start with F1, ask two short questions and wait for the listening screen between them. Note whether you pressed F1 to submit. End with Esc.
+
+- `ap_cmd xz turn` reports counters for the most recent turn. KEY starts with a button, AUTO follows playback, BARGE interrupts playback, and FINISH indicates manual submission.
+- ADC counts processed 20 ms microphone blocks and VAD counts blocks above the speech gate. TX counts locally accepted audio packets including trailing silence. DROP counts local send failures. Look for STT recognition and TTS reply events to confirm a server response.
+- COST reports elapsed time, capture processing (CAP), total encoding (ENC), slowest encode (MAX) and send time (SEND) in milliseconds. While idle, `ap_cmd xz speed` measures encoding of six 60 ms blocks of digital zeros. It exercises only the local encoder and never opens the microphone, plays audio or transmits the blocks.
+- While idle, `ap_cmd xz panel` forces full-screen redraws at the voice CPU frequency for four seconds. Check for zero errors. `ap_cmd xz lcd` reports display task age in milliseconds, SPI timeout counters FIFO and END, and consecutive display failures BAD.
+- `ap_cmd xz linktest` opens an audio channel on the configured service via MQTT and closes it as soon as the server replies. This sends no microphone data. Check for OPENING, PROBE OK and CLOSED. Use a real conversation to check recognition and the response.

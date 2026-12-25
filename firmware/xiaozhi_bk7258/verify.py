@@ -16,7 +16,7 @@ def run(*cmd):
     subprocess.run(cmd, check=True, cwd=work)
 
 run(sys.executable, '-X', 'utf8', root/'build.py', sdk, work, work, 'stage')
-for name in ['common/bk_include.h', 'common/bk_typedef.h', 'os/mem.h']:
+for name in ['common/bk_include.h', 'common/bk_typedef.h', 'os/mem.h', 'spi_ll.h', 'sys_driver.h', 'sys_types.h']:
     stub = work/'stubs'/name
     stub.parent.mkdir(exist_ok=True, parents=True)
     stub.write_text('#include <stdint.h>\n')
@@ -26,6 +26,9 @@ run(args.cc, '-DCONFIG_CJSON_USE=1', '-I'+str(work/'stubs'), '-I'+str(j),
 run(work/'voice.exe')
 run(args.cc, '-Os', '-I'+str(root/'out/picocalc/ap'), root/'test_panel.c', '-o', work/'panel.exe')
 run(work/'panel.exe')
+run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I'+str(work/'stubs'),
+    root/'test_panel_spi.c', '-o', work/'panel_spi.exe')
+run(work/'panel_spi.exe')
 
 run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror',
     '-I'+str(root/'out/picocalc/ap'), root/'test_controls.c', '-o', work/'controls.exe')

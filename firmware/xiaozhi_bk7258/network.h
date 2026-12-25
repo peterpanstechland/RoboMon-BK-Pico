@@ -85,6 +85,8 @@ static void clear_phone(void)
 static void service_reset(void)
 {
     conversation = false;
+    talk_pending = channel_idle = probe_channel = 0;
+    hello_at = 0;
     stop_audio();
     hold_clear(1);
     if (xz_mqtt_wanted() || xz_mqtt_up()) xz_mqtt_stop();

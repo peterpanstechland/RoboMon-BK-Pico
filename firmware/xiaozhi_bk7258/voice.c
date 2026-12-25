@@ -3,6 +3,7 @@
 #include "bk_private/bk_cli.h"
 #include <modules/wifi.h>
 #include <modules/opus.h>
+#include <modules/pm.h>
 #include <bk_websocket_client.h>
 #include "bk_ef.h"
 #include "portal.h"
@@ -37,9 +38,51 @@ static unsigned hold_h,hold_t,play_seq,drain_at;
 static int speaking,listening,heard,draining,primed,conceal,decoded_since_reset,hold_dropped,down_rate=16000;
 static void hold_clear(int reset_seq);
 static Gate gate;
+/* An explicit finish in auto mode stops the live microphone upload immediately.
+ * Let the server see the endpoint before the independent MQTT stop can overtake
+ * the last UDP packets. Keep polling incoming replies throughout. */
+/* Give the final UDP packet a short head start. Do not wait for an ADC
+ * frame count alone: a slow worker must not turn this into a multi-second wait. */
+enum { ENDPOINT_BLOCKS = 6, ENDPOINT_LIMIT_MS = 180 };
+static unsigned endpoint_left;
+/* Owned by the voice worker. No transcript, audio bytes or network identifiers. */
+static struct {
+    unsigned turn, captured, voiced, peak, sent, dropped, consecutive, stt, tts;
+    unsigned begin_ms, cap_ms, enc_ms, tx_ms, max_enc_ms;
+} turn_stats;
+static void turn_report(const char *phase)
+{
+    char line[144];
+    snprintf(line, sizeof line,
+             "TURN %u %s ADC %u VAD %u PEAK %u TX %u DROP %u STT %u TTS %u",
+             turn_stats.turn, phase, turn_stats.captured, turn_stats.voiced,
+             turn_stats.peak, turn_stats.sent, turn_stats.dropped,
+             turn_stats.stt, turn_stats.tts);
+    pc_log(line);
+    if (turn_stats.turn) {
+        snprintf(line, sizeof line,
+                 "COST %u MS %u CAP %u ENC %u MAX %u SEND %u",
+                 turn_stats.turn, pc_now() - turn_stats.begin_ms,
+                 turn_stats.cap_ms, turn_stats.enc_ms,
+                 turn_stats.max_enc_ms, turn_stats.tx_ms);
+        pc_log(line);
+    }
+}
+static void turn_begin(const char *phase)
+{
+    unsigned next = turn_stats.turn + 1;
+    memset(&turn_stats, 0, sizeof turn_stats);
+    turn_stats.turn = next;
+    turn_stats.begin_ms = pc_now();
+    endpoint_left = 0;
+    turn_report(phase);
+}
 #ifndef XZ_TEST
 static bool conversation;
-static int talk_pending;
+static int talk_pending, channel_idle, probe_channel;
+static unsigned hello_at;
+static unsigned panel_test_at, panel_initial_frames, panel_initial_errors;
+static void close_channel(int notify);
 #endif
 
 #ifdef XZ_TEST
@@ -88,6 +131,8 @@ static int send_frame(const char *p,int n,int binary)
     else if (connected) sent=binary?websocket_client_send_binary(ws,p,n,300):
                                     websocket_client_send_text(ws,p,n,300);
     sending=0;
+    /* A zero-byte result is a nonblocking UDP drop, never an accepted frame. */
+    if (binary && sent == 0 && xz_mqtt_up()) return 1;
     return sent==n?0:-1;
 }
 #endif
@@ -99,6 +144,7 @@ static int control(const char *body)
 }
 static void stop_audio(void)
 {
+    endpoint_left=0;
     waiting_at=ui_level=0;
     duplex_end();
 #ifndef XZ_TEST
@@ -110,22 +156,46 @@ static void stop_audio(void)
     drain_at=0;
     pos=total=valid=used=cursor=0;
 }
+#ifndef XZ_TEST
+/* The MQTT control connection outlives each audio channel. Only a user
+ * request opens the microphone. A diagnostic hello never enters listen. */
+static void close_channel(int notify)
+{
+    talk_pending = probe_channel = conversation = false;
+    hello_at = 0;
+    stop_audio();
+    hold_clear(1);
+    if (xz_mqtt_up()) {
+        int failed = notify && sid[0] && control("\"type\":\"goodbye\"");
+        udp_close();
+        sid[0] = 0;
+        if (failed) xz_mqtt_stop();
+        channel_idle = xz_mqtt_up();
+        pc_log("CHANNEL / CLOSED");
+    } else if (notify && sid[0]) {
+        control("\"type\":\"abort\"");
+    }
+}
+#endif
+
 static int listen_now(void)
 {
     if (!sid[0] || listening) return -1;
     int cut=speaking;
     if (cut) {
+        /* Near-end speech, not a wake word. Do not submit a synthetic
+         * wake-word event when switching to the new listener. */
         mute_now();
         speaking=draining=primed=0;
         drain_at=0;
         pos=total=0;
         hold_clear(0);
-        if (control("\"type\":\"abort\",\"reason\":\"wake_word_detected\"")) return -1;
+        if (control("\"type\":\"abort\"")) return -1;
     } else if (duplex_begin()) {
         pc_log("LISTEN / MIC FAIL");
         return -1;
     }
-    if (control("\"type\":\"listen\",\"state\":\"start\",\"mode\":\"auto\"")) {
+    if (control("\"type\":\"listen\",\"state\":\"start\",\"mode\":\"manual\"")) {
         pc_log("LISTEN / SEND FAIL");
         return -1;
     }
@@ -139,6 +209,7 @@ static int listen_now(void)
     started=pc_now();
     silence=used=0;
     opus_encoder_ctl(enc,OPUS_RESET_STATE);
+    turn_begin(cut ? "BARGE" : "KEY");
     pc_log(cut?"BARGE-IN":"LISTEN");
     return 0;
 }
@@ -148,15 +219,31 @@ static int encode(const int16_t *frame)
     if (++used<3) return 0;
     used=0;
     unsigned char packet[512];
+    unsigned t = pc_now();
     int n=opus_encode(enc,up,3*N,packet,sizeof packet);
+    unsigned elapsed = pc_now() - t;
+    turn_stats.enc_ms += elapsed;
+    if (elapsed > turn_stats.max_enc_ms) turn_stats.max_enc_ms = elapsed;
     if (n<=0) return -1;
-    if (!send_frame((char *)packet,n,1)) return 0;
+    t = pc_now();
+    int rc = send_frame((char *)packet, n, 1);
+    turn_stats.tx_ms += pc_now() - t;
+    if (rc == 0) {
+        turn_stats.sent++;
+        turn_stats.consecutive = 0;
+        return 0;
+    }
+    turn_stats.dropped++;
+    /* Do not stall a real-time stream on one late packet. If no packet
+     * gets through for five frames, make the next turn use a fresh link. */
+    if (rc > 0 && ++turn_stats.consecutive < 5) return 0;
+    turn_report("TX_FAIL");
 #ifndef XZ_TEST
-    pc_log("LISTEN / UDP FAIL");
+    if (xz_mqtt_up()) xz_mqtt_stop();
 #endif
     return -1;
 }
-static int end_turn(void)
+static int end_turn(int button)
 {
     static const int16_t zeros[N];
     while (used) if (encode(zeros)) return -1;
@@ -173,13 +260,43 @@ static int end_turn(void)
 #endif
     waiting_at=pc_now();
     pc_log("WAIT TTS");
+    if (turn_stats.stt) return 0;
+    if (button && ui_follow && turn_stats.sent) {
+        endpoint_left = ENDPOINT_BLOCKS;
+        turn_report("FINISH");
+        return 0;
+    }
+    turn_report("STOP");
+    return control("\"type\":\"listen\",\"state\":\"stop\"");
+}
+
+/* Check the deadline even when there is no fresh 20 ms capture block.
+ * Never repeat a microphone packet, nor issue a stop after a reply started. */
+static int endpoint_tick(int ready)
+{
+    static const int16_t zero[N];
+    if (!endpoint_left || !waiting_at || speaking || listening) return 0;
+    if (turn_stats.stt) {
+        endpoint_left = 0;
+        used = 0;
+        return 0;
+    }
+    if (pc_now() - waiting_at < ENDPOINT_LIMIT_MS) {
+        if (!ready) return 0;
+        if (encode(zero)) return -1;
+        if (--endpoint_left && pc_now() - waiting_at < ENDPOINT_LIMIT_MS) return 0;
+    }
+    endpoint_left = used = 0;
+    turn_report("STOP");
     return control("\"type\":\"listen\",\"state\":\"stop\"");
 }
 static int tick(void)
 {
     unsigned level;
     int16_t *frame=history[cursor];
+    unsigned capture_start = pc_now();
     int speech=capture_tick(frame,&level);
+    if (listening) turn_stats.cap_ms += pc_now() - capture_start;
     if (speech < -1) return -1;
     if (speech < 0) return 0;
 #ifndef XZ_TEST
@@ -198,20 +315,22 @@ static int tick(void)
             for (unsigned i=valid;i;i--) if (encode(history[(cursor+PRE-i)%PRE])) return -1;
         }
     } else if (listening) {
+        turn_stats.captured++;
+        if (speech && level >= threshold) turn_stats.voiced++;
+        if (level > turn_stats.peak) turn_stats.peak = level;
         if (encode(frame)) return -1;
+        if (turn_stats.captured == 50 || turn_stats.captured % 250 == 0)
+            turn_report("LIVE");
         if (speech && level>=threshold) { heard=1; silence=0; }
         else silence++;
-#ifndef XZ_TEST
-        if (ui_follow) {
-            /* Continuous mode. The server decides the end of the turn.
-             * A local listen stop after a short pause is what dropped
-             * round two: the stop went out, no reply came back. */
-            if (heard && silence==35) pc_log("LISTEN / SERVER");
-            if (pc_now()-started>60000) return end_turn();
-            return 0;
-        }
-#endif
-        if ((heard && silence>=35) || pc_now()-started>15000) return end_turn();
+        /* Every turn uses protocol manual stop. F1 may submit early, or the
+         * local endpoint submits after a pause. Do not let a lone echo
+         * or click finish a continuous turn before the next question. */
+        unsigned quiet_blocks = ui_follow ? 60 : 35;
+        unsigned max_ms = ui_follow ? 60000 : 15000;
+        if ((heard && (!ui_follow || turn_stats.voiced >= 5) &&
+             silence >= quiet_blocks) || pc_now()-started > max_ms)
+            return end_turn(0);
     }
     return 0;
 }
@@ -314,7 +433,7 @@ static int begin_auto_listen(void)
     pos=total=valid=cursor=0;
     gate=(Gate){0};
     opus_encoder_ctl(enc,OPUS_RESET_STATE);
-    if (!sid[0] || control("\"type\":\"listen\",\"state\":\"start\",\"mode\":\"auto\"")) return -1;
+    if (!sid[0] || control("\"type\":\"listen\",\"state\":\"start\",\"mode\":\"manual\"")) return -1;
     listening=1;
 #ifndef XZ_TEST
     conversation = true;
@@ -324,6 +443,7 @@ static int begin_auto_listen(void)
     heard=0;
     started=pc_now();
     silence=used=0;
+    turn_begin("AUTO");
     pc_log("LISTEN");
     return 0;
 }
@@ -352,14 +472,19 @@ static int receive(Packet *p)
 #endif
             pc_log(down_rate==24000?"READY / 24 KHZ / F1 TALK":"READY / F1 TALK");
 #ifndef XZ_TEST
-            /* F1 during reconnect is remembered until this hello lands. */
-            if (talk_pending) {
+            hello_at = 0;
+            if (probe_channel) {
+                pc_log("CHANNEL / PROBE OK");
+                close_channel(1);
+            } else if (talk_pending) {
                 talk_pending=0;
                 if (listen_now()) rc=-1;
             }
 #endif
         }
     } else if (!strcmp(type,"stt") && sid[0]) {
+        turn_stats.stt++;
+        turn_report("STT");
         ui_text(field(j,"text"));
     } else if (!strcmp(type,"tts") && sid[0]) {
 #ifndef XZ_TEST
@@ -370,6 +495,9 @@ static int receive(Packet *p)
         }
 #endif
         if (!strcmp(state,"start")) {
+            endpoint_left=0;
+            turn_stats.tts++;
+            turn_report("TTS");
             draining=0;
             drain_at=0;
 #ifndef XZ_TEST
@@ -444,7 +572,7 @@ static int receive(Packet *p)
         if (!bye[0] || !sid[0] || strcmp(bye,sid)) pc_log("MQTT / BYE SKIP");
         else {
             pc_log("MQTT / BYE");
-            if (xz_mqtt_up()) xz_mqtt_stop();
+            if (xz_mqtt_up()) close_channel(0);
         }
 #endif
     }
@@ -459,6 +587,8 @@ static void offline(void)
     sid[0]=0;
 #ifndef XZ_TEST
     conversation = false;
+    talk_pending = channel_idle = probe_channel = 0;
+    hello_at = 0;
 #endif
     tail=head;
     pc_log("OFFLINE");
@@ -799,13 +929,55 @@ static int pipeline_check(void)
 #ifdef XZ_BT
 #include "bt_mode.h"
 #endif
+/* Synthetic zero input only. No ADC, speaker, recording or transmit. */
+static void codec_check(void)
+{
+    if (speaking || listening || waiting_at || duplex_active() || conversation) {
+        pc_log("BUSY");
+        return;
+    }
+    static const int16_t zero[3*N];
+    unsigned char packet[512];
+    unsigned total_ms = 0, peak_ms = 0, count = 0;
+    if (bk_pm_module_vote_cpu_freq(PM_DEV_ID_AUDIO, PM_CPU_FRQ_320M) != BK_OK)
+        return;
+    opus_encoder_ctl(enc, OPUS_RESET_STATE);
+    for (; count < 6; ++count) {
+        unsigned t = pc_now();
+        if (opus_encode(enc, zero, 3*N, packet, sizeof packet) <= 0) break;
+        unsigned ms = pc_now() - t;
+        total_ms += ms;
+        if (ms > peak_ms) peak_ms = ms;
+        pc_ms(1);
+    }
+    opus_encoder_ctl(enc, OPUS_RESET_STATE);
+    bk_pm_module_vote_cpu_freq(PM_DEV_ID_AUDIO, PM_CPU_FRQ_DEFAULT);
+    BK_LOGI("XZ","CODEC N %u SUM %u MAX %u\r\n",count,total_ms,peak_ms);
+}
+
 static int command(Command *c)
 {
 #ifdef XZ_BT
+    if ((panel_force || hello_at) && !strcmp(c->op,"bton")) return 0;
     if (bt_command(c->op)) return 0;
 #endif
     if (net_command(c)) return 0;
     if (!strcmp(c->op,"pipe")) return pipeline_check();
+    if (!strcmp(c->op,"speed")) { codec_check(); return 0; }
+    if (!strcmp(c->op,"panel")) {
+        if (panel_force || conversation || talk_pending || hello_at || probe_channel) return 0;
+        if (bk_pm_module_vote_cpu_freq(PM_DEV_ID_AUDIO, PM_CPU_FRQ_320M) != BK_OK)
+            return -1;
+        panel_initial_frames=frame_count;
+        panel_initial_errors=ui_errors;
+        panel_test_at=pc_now();
+        panel_force=1;
+        return 0;
+    }
+    if (!strcmp(c->op,"linktest")) {
+        if (channel_idle && !talk_pending && !panel_force) probe_channel=1;
+        return 0;
+    }
     if (!strcmp(c->op,"status")) {
         BK_LOGI("XZ","WIFI MODE %u / STATION %u\r\n",network.wifi_mode,rm_wifi_state());
         BK_LOGI("XZ","PC2 NET %u COUNT %u LINK %u VOL %d PROFILE %u GATE %d FOLLOW %u\r\n",
@@ -813,6 +985,7 @@ static int command(Command *c)
                 barge_get(), ui_follow);
         return 0;
     }
+    if (!strcmp(c->op,"turn")) { turn_report("STAT"); return 0; }
     if (!strcmp(c->op,"lcd")) { ui_report(); return 0; }
     if (!strcmp(c->op,"up") || !strcmp(c->op,"down") || !strcmp(c->op,"vol")) {
         int n=ui_volume;
@@ -832,17 +1005,18 @@ static int command(Command *c)
         barge_set(c->param[0]-'0');
         return 0;
     }
-    if (!strcmp(c->op,"finish") && listening) return end_turn();
+    if (!strcmp(c->op,"finish") && listening) return end_turn(1);
     if (!strcmp(c->op,"stop")) {
-        talk_pending = 0;
-        conversation = false;
-        hold_clear(0);
-        stop_audio();
-        return sid[0]?control("\"type\":\"abort\""):0;
+        if (hello_at && xz_mqtt_up()) xz_mqtt_stop();
+        close_channel(1);
+        return 0;
     }
     if (!strcmp(c->op,"talk") && !speaking && !listening) {
-        if (!sid[0]) { talk_pending = 1; return 0; }
-        talk_pending = 0;
+        if (panel_force || probe_channel || hello_at) return 0;
+        if (!sid[0]) {
+            if (channel_idle && xz_mqtt_up()) talk_pending=1;
+            return 0;
+        }
         return listen_now();
     }
     if (speaking || listening || waiting_at) { pc_log("BUSY"); return 0; }
@@ -859,10 +1033,10 @@ static void worker(void *arg)
 {
     static const struct cli_command cmd={"xz","BK Pico voice",cli_xz};
     static const char hello_ws[]="{\"type\":\"hello\",\"version\":1,\"transport\":\"websocket\","
-        "\"features\":{\"aec\":true},"
+        "\"features\":{\"aec\":false},"
         "\"audio_params\":{\"format\":\"opus\",\"sample_rate\":16000,\"channels\":1,\"frame_duration\":60}}";
     static const char hello_udp[]="{\"type\":\"hello\",\"version\":3,\"transport\":\"udp\","
-        "\"features\":{\"aec\":true},"
+        "\"features\":{\"aec\":false},"
         "\"audio_params\":{\"format\":\"opus\",\"sample_rate\":16000,\"channels\":1,\"frame_duration\":60}}";
     pc_ms(350);
     queue=psram_malloc(Q*sizeof(Packet));
@@ -873,6 +1047,13 @@ static void worker(void *arg)
         rtos_init_queue(&commands,"xz",sizeof(Command),5) || cli_register_command(&cmd)) {
         pc_log("INIT FAILED"); return;
     }
+    /* The SDK default favours compression over the 60 ms packet deadline. */
+    if (opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(0)) != OPUS_OK ||
+        opus_encoder_ctl(enc, OPUS_SET_BITRATE(16000)) != OPUS_OK ||
+        opus_encoder_ctl(enc, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE)) != OPUS_OK) {
+        pc_log("OPUS / INIT FAIL");
+        return;
+    }
     rm_radio_init();
 #ifdef XZ_BT
     rm_speaker_init();
@@ -881,6 +1062,7 @@ static void worker(void *arg)
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
+    pc_log("XZ / TURN 5");
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();
     network_init();
@@ -933,11 +1115,30 @@ static void worker(void *arg)
         }
         if (connected && !online) {
             online=1;
-            const char *hello=xz_mqtt_wanted()?hello_udp:hello_ws;
-            if (send_frame(hello,(int)strlen(hello),0)) {
-                if (xz_mqtt_up()) xz_mqtt_stop();
+            if (xz_mqtt_up()) {
+                channel_idle=1;
+                pc_log("CHANNEL / READY");
+            } else if (send_frame(hello_ws,(int)strlen(hello_ws),0)) goto fail;
+        }
+        if (channel_idle && (talk_pending || probe_channel) && xz_mqtt_up()) {
+            channel_idle=0;
+            hello_at=pc_now();
+            pc_log("CHANNEL / OPENING");
+            if (send_frame(hello_udp,(int)strlen(hello_udp),0)) {
+                xz_mqtt_stop();
                 goto fail;
             }
+        }
+        if (hello_at && pc_now()-hello_at >= 8000) {
+            pc_log("CHANNEL / TIMEOUT");
+            xz_mqtt_stop();
+            goto fail;
+        }
+        if (panel_force && pc_now()-panel_test_at >= 4000) {
+            panel_force=0;
+            bk_pm_module_vote_cpu_freq(PM_DEV_ID_AUDIO, PM_CPU_FRQ_DEFAULT);
+            BK_LOGI("XZ","PANEL TEST FRAMES %u ERR %u\r\n",
+                    frame_count-panel_initial_frames,ui_errors-panel_initial_errors);
         }
         Command c;
         if (!rtos_pop_from_queue(&commands,&c,0)) {
@@ -948,6 +1149,17 @@ static void worker(void *arg)
             if (ui_bt) { online=0; continue; }
 #endif
         }
+        if (conversation && (panel_age() > 1600 || panel_bad >= 3 || (ui_errors > 0 && !frame_count))) {
+            /* A stuck LCD task also means Esc cannot be read. Stop upload
+             * before tearing down the session. Never restart the mic here. */
+            pc_log("PANEL / STALL");
+            talk_pending = 0;
+            conversation = false;
+            stop_audio();
+            if (xz_mqtt_up()) xz_mqtt_stop();
+            else if (sid[0]) control("\"type\":\"abort\"");
+            continue;
+        }
         if (atomic_exchange(&overflow,0)) goto fail;
         /* Mic and speaker run before the TLS read. A full MQTT wait used to
          * let the capture ring fill and then get reported as a mic fault.
@@ -956,11 +1168,14 @@ static void worker(void *arg)
         if (waiting_at && !speaking && !listening) {
             unsigned level;
             int16_t junk[N];
-            if (pc_now()-waiting_at>30000) {
+            if (pc_now()-waiting_at > (turn_stats.stt ? 30000u : 10000u)) {
+                turn_report("TIMEOUT");
                 pc_log("WAIT / TIMEOUT");
-                conversation=false;
-                stop_audio();
-            } else capture_tick(junk,&level);
+                close_channel(1);
+            } else {
+                int ready = capture_tick(junk, &level);
+                if (ready < -1 || endpoint_tick(ready >= 0)) goto fail;
+            }
         }
         if ((speaking || listening) && (pc_now()-started>90000 || tick())) goto fail;
         if (feed_speaker()) goto fail;
@@ -990,20 +1205,19 @@ static void worker(void *arg)
         if (speaking && primed && pos==total && (conceal || hold_count())) {
             if (hold_take()) goto fail;
         }
-        if (draining && drain_at && pc_now()-drain_at>1500) {
+        if (draining && speaking && pos==total && !conceal && !hold_count() &&
+            render_drained()) {
             if (ui_follow) { if (begin_auto_listen()) goto fail; }
-            else { conversation=false; stop_audio(); }
-        } else if (draining && speaking && pos==total && !conceal && !hold_count() &&
-                   render_drained()) {
-            if (ui_follow) { if (begin_auto_listen()) goto fail; }
-            else { conversation=false; stop_audio(); }
+            else close_channel(1);
+        } else if (draining && drain_at && pc_now()-drain_at > 10000) {
+            pc_log("DRAIN / TIMEOUT");
+            close_channel(1);
         }
         ui_state();
         pc_ms(2);
         continue;
 fail:
-        conversation=false;
-        stop_audio();
+        close_channel(1);
         hold_clear(0);
         error_at=pc_now();
         ui_state();

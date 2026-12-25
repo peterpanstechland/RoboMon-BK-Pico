@@ -8,12 +8,17 @@
 #include "aes_ctr.h"
 typedef int transport,beken_queue_t,OpusEncoder,OpusDecoder;
 static int live,muted,frames,decoded,voice,seq,order,packets;
-static unsigned energy;
+static unsigned energy, ui_follow;
+static int inject_drop, expect_zero;
 static int send_frame(const char *p,int n,int binary)
 {
-    if (binary) { assert(order==2 && n==1); packets++; }
+    if (binary) {
+        assert(order==2 && n==1);
+        if (inject_drop) return 1;
+        packets++;
+    }
     else if (strstr(p,"abort")) { assert(muted && !order); order++; }
-    else if (strstr(p,"start")) { assert(order==1 && strstr(p,"auto")); order++; }
+    else if (strstr(p,"start")) { assert(order==1 && strstr(p,"manual")); order++; }
     else { assert(strstr(p,"stop")); order++; }
     return 0;
 }
@@ -25,13 +30,14 @@ static int send_frame(const char *p,int n,int binary)
 static int opus_encode(int *e,int16_t *samples,int n,unsigned char *p,int cap)
 {
     assert(n==960);
+    if (expect_zero) for (int i=0; i<n; ++i) assert(!samples[i]);
     if (!seq) assert(samples[0]==frames-8);
     seq++;
     return 1;
 }
 static int opus_decode(int *d,unsigned char *buf,int len,int16_t *out,int cap,int fec)
 { decoded++; return 960; }
-int duplex_begin(void) { live=1; return 0; }
+int duplex_begin(void) { assert(!live); live=1; return 0; }
 int duplex_active(void) { return live; }
 void duplex_end(void) { live=0; }
 void mute_now(void) { muted=1; }
@@ -57,6 +63,100 @@ static void play(int count)
         if (pos==total) assert(!receive(&audio));
         assert(!tick());
     }
+}
+
+/* Run through the same follow-up listen and voice frames as the board.
+ * Keep the duplex capture open for both replies. No audio or network I/O. */
+static void follow_test(void)
+{
+    ui_follow=1;
+    order=1;
+    text_msg("{\"type\":\"hello\",\"session_id\":\"s2\"}");
+    assert(!listen_now());
+    for (int i=0; i<3; ++i) {
+        assert(listening && !speaking && live && !waiting_at);
+        int previous=packets;
+        voice=1; energy=900;
+        for (int f=0; f<45; ++f) assert(!tick());
+        voice=0; energy=0;
+        for (int f=0; f<51; ++f) assert(!tick());
+        assert(listening && order==2 && packets==previous+32);
+        assert(turn_stats.voiced==45 && turn_stats.sent==32 && !turn_stats.dropped);
+        for (int f=0; f<9; ++f) assert(!tick());
+        assert(!listening && waiting_at && order==3 && turn_stats.sent==35);
+        text_msg("{\"type\":\"stt\",\"text\":\"ok\"}");
+        text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
+        assert(speaking && !listening && turn_stats.stt==1 && turn_stats.tts==1);
+        text_msg("{\"type\":\"tts\",\"state\":\"stop\"}");
+        assert(draining);
+        order=1;
+        assert(!begin_auto_listen());
+    }
+    voice=1; energy=700;
+    for (int f=0; f<2; ++f) assert(!tick());
+    voice=0; energy=0;
+    for (int f=0; f<70; ++f) assert(!tick());
+    assert(listening && order==2 && turn_stats.voiced==2);
+    turn_stats.sent=0;
+    inject_drop=1;
+    for (int f=0; f<3; ++f) assert(!tick());
+    assert(!turn_stats.sent && turn_stats.dropped==1);
+    inject_drop=0;
+    for (int f=0; f<3; ++f) assert(!tick());
+    assert(turn_stats.sent==1 && !turn_stats.consecutive);
+    inject_drop=1;
+    for (int f=0; f<14; ++f) assert(!tick());
+    assert(tick()<0 && turn_stats.sent==1 && turn_stats.dropped==6);
+    inject_drop=0;
+    offline();
+    assert(!live && !listening && !sid[0]);
+    puts("PASS three turns, automatic follow-up, transient and persistent TX loss");
+}
+
+/* Replay the reported key path, including a response during the silent tail.
+ * A delayed reply and a user cancellation must each cancel the pending stop. */
+static void finish_test(void)
+{
+    ui_follow=1;
+    order=1;
+    text_msg("{\"type\":\"hello\",\"session_id\":\"s3\"}");
+    assert(!listen_now());
+    for (int i=0; i<5; ++i) {
+        voice=1; energy=900;
+        for (int f=0; f<43; ++f) assert(!tick());
+        assert(!end_turn(1));
+        assert(waiting_at && !listening && !speaking && order==2);
+        unsigned tx=turn_stats.sent;
+        expect_zero=1;
+        for (int f=0; f<3; ++f) { frames++; assert(!endpoint_tick(1)); }
+        assert(turn_stats.sent==tx+1);
+        if (i==0) {
+            for (int f=3; f<ENDPOINT_BLOCKS+2; ++f) { frames++; assert(!endpoint_tick(1)); }
+            assert(order==3 && turn_stats.sent==tx+2);
+        } else if (i==1) {
+            text_msg("{\"type\":\"stt\",\"text\":\"ok\"}");
+            assert(!endpoint_tick(1) && !endpoint_left && order==2);
+        } else if (i==3) {
+            assert(!endpoint_tick(0) && order==2);
+            frames += 10;
+            assert(!endpoint_tick(0) && order==3 && !endpoint_left && !used);
+            assert(!endpoint_tick(1) && order==3 && turn_stats.sent==tx+1);
+        } else if (i==4) {
+            stop_audio();
+            assert(!endpoint_tick(1) && !endpoint_left && !live && order==2);
+            expect_zero=0;
+            break;
+        }
+        text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
+        assert(!endpoint_tick(1) && !endpoint_left && !waiting_at && speaking);
+        assert(order==((i==0 || i==3)?3:2));
+        expect_zero=0;
+        text_msg("{\"type\":\"tts\",\"state\":\"stop\"}");
+        order=1;
+        assert(!begin_auto_listen());
+    }
+    offline();
+    puts("PASS explicit F1, silent tail, STT, early TTS, cancellation");
 }
 int main(void)
 {
@@ -89,5 +189,7 @@ int main(void)
     assert(!tick() && !muted);
     head=9; offline();
     assert(!live && !sid[0] && tail==head && !speaking);
+    follow_test();
+    finish_test();
     puts("PASS");
 }

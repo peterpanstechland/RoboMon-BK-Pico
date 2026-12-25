@@ -61,7 +61,7 @@ static const char *field(cJSON *o, const char *name);
 static transport_bk_tls_t *mq;
 static int mq_plain, mq_wanted, mq_keep = 240, mq_announced;
 static int udp_fd = -1, aes_on, saw_connack, saw_suback, connack_rc, udp_new_stream;
-static unsigned rx_n, last_rx, last_ping, remote_seq, local_seq, udp_ts;
+static unsigned rx_n, last_rx, last_ping, remote_seq, local_seq;
 static uint8_t aes_rk[176];
 static uint8_t rx[4096], tx[1280], nonce_template[16];
 static char mq_host[96], mq_id[160], mq_user[128], mq_pass[128], mq_pub[128], mq_sub[192];
@@ -205,7 +205,7 @@ static void udp_close(void)
 {
     if (udp_fd >= 0) { lwip_close(udp_fd); udp_fd = -1; }
     if (aes_on) { memset(aes_rk, 0, sizeof aes_rk); aes_on = 0; }
-    remote_seq = local_seq = udp_ts = 0;
+    remote_seq = local_seq = 0;
     udp_new_stream = 0;
 }
 
@@ -255,7 +255,7 @@ static int xz_udp_open(cJSON *root)
     xz_aes_setkey(aes_rk, raw_key);
     aes_on = 1;
     udp_fd = fd;
-    remote_seq = local_seq = udp_ts = 0;
+    remote_seq = local_seq = 0;
     mq_wipe((volatile char *)raw_key, sizeof raw_key);
     return 0;
 }
@@ -286,6 +286,8 @@ static int on_publish(uint8_t ctrl, uint8_t *body, int len)
     if (!j) { pc_log("MQTT / BAD JSON"); return 0; }
     tp = cJSON_GetObjectItemCaseSensitive(j, "type");
     if (cJSON_IsString(tp) && tp->valuestring && !strcmp(tp->valuestring, "hello")) {
+        /* Ignore late or unsolicited control responses. */
+        if (!hello_at) { cJSON_Delete(j); return 0; }
         int opened = xz_udp_open(j);
         cJSON_Delete(j);
         if (opened) { pc_log("UDP / OPEN FAILED"); return -1; }
@@ -378,12 +380,13 @@ static int xz_udp_send(const char *opus, int n)
     if (udp_fd < 0 || !aes_on || n <= 0 || n > 512) return -1;
     memcpy(pkt, nonce_template, 16);
     be_len = htons((uint16_t)n);
-    be_ts = htonl(udp_ts);
+    /* Local AEC only. This field is a playback reference supplied by
+     * the server, not elapsed mic time. There is no reference to echo. */
+    be_ts = 0;
     be_seq = htonl(++local_seq);
     memcpy(pkt + 2, &be_len, 2);
     memcpy(pkt + 8, &be_ts, 4);
     memcpy(pkt + 12, &be_seq, 4);
-    udp_ts += 60;
     memcpy(counter, pkt, 16);
     xz_aes_ctr(aes_rk, (const uint8_t *)opus, pkt + 16, (unsigned)n, counter);
     for (int attempt = 0; attempt < 4; attempt++) {
@@ -392,11 +395,10 @@ static int xz_udp_send(const char *opus, int n)
         if (w >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) break;
         pc_ms(2);
     }
-    /* A full socket used to count as sent. The server then heard nothing
-     * and this side sat on 等待小智回复 until the wait expired. One missed
-     * frame stays in the session; the log shows the drop. */
+    /* Retryable or permanent loss. The worker counts lost frames separately
+     * and closes the link on persistent failure. */
     pc_log("UDP / DROP");
-    return n;
+    return 0;
 }
 
 static int xz_mqtt_publish(const char *payload, int n)

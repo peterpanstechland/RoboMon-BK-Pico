@@ -54,7 +54,11 @@ port=(base/'ap/bk_port.c').read_text(encoding='utf-8').split('unsigned rm_pin_re
 # Keep the tested board bus functions, but leave SD, external RAM and
 # other chip selects alone. Keep both baseboard PWM pins parked low.
 port=port[:port.index('    CHECK(output(PC_SD_CS')] + port[port.index('    CHECK(output(PC_AUDIO_L'):]
-port=port.replace('.role=SPI_ROLE_MASTER,','.role=SPI_ROLE_MASTER, .dma_mode=SPI_DMA_MODE_ENABLE, .spi_tx_dma_width=DMA_DATA_WIDTH_8BITS, .spi_rx_dma_width=DMA_DATA_WIDTH_8BITS,')
+# Replace only this application's blocking SPI writer. The board driver and
+# installed SDK remain unmodified. The panel uses SPI1 without DMA.
+first = port.index('int pc_lcd_tx(')
+last = port.index('/* Open drain:', first)
+port = port[:first] + '#include "panel_spi.h"\n' + port[last:]
 port=port.replace('keyboard={PC_SDA,PC_SCL}, gauge={BK_FG_SDA,BK_FG_SCL}', 'keyboard={PC_SDA,PC_SCL}')
 lcd=(base/'ap/picocalc.c').read_text(encoding='utf-8').split('int pc_beep(')[0]
 port+='\n'+lcd.replace('encode(', 'pixel666(')

@@ -29,7 +29,21 @@ static void ui_transport(const char *name)
     use_mqtt = name && !strcmp(name,"MQTT");
     link_rev++;
 }
-static uint8_t panel_dma[960*8] __attribute__((aligned(32)));
+static uint8_t panel_strip[960*8] __attribute__((aligned(32)));
+/* A live keyboard must be able to cancel an online microphone session. */
+static _Atomic unsigned panel_beat, panel_step, panel_force, panel_bad;
+
+static void panel_progress(unsigned step)
+{
+    panel_step = step;
+    panel_beat = pc_now();
+}
+
+static unsigned panel_age(void)
+{
+    unsigned then = panel_beat;
+    return then ? pc_now() - then : 0;
+}
 
 static void ui_text(const char *line)
 {
@@ -54,7 +68,7 @@ static void ui_state(void)
     ui_wifi=link;
     if(error_at && now-error_at>2500)error_at=0;
     int m=error_at?UI_ERROR:listening?UI_LISTEN:speaking?UI_SPEAK:
-        waiting_at?UI_WAIT:sid[0]?UI_READY:busy?UI_WS:
+        waiting_at?UI_WAIT:(sid[0] || (channel_idle && !talk_pending))?UI_READY:busy?UI_WS:
         link==RM_WIFI_UP?UI_WIFI:link==RM_WIFI_JOIN?UI_JOIN:
         link==RM_WIFI_FAIL?UI_ERROR:UI_OFF;
     if(m!=ui_mode)ui_mode=m;
@@ -64,6 +78,11 @@ static void ui_report(void)
     char s[140];
     snprintf(s,sizeof s,"LCD 320x320 MODE %d FRAMES %u ERR %u BIOS %02x KEYS %u BAT %d LIGHT %u VOL %d",
         ui_mode,frame_count,ui_errors,ui_bios,ui_keys,ui_battery,ui_light,ui_volume);
+    pc_log(s);
+    snprintf(s, sizeof s, "PANEL STEP %u AGE %u", (unsigned)panel_step, panel_age());
+    pc_log(s);
+    snprintf(s,sizeof s,"SPI FIFO %u END %u BAD %u",
+             (unsigned)panel_fifo_timeout, (unsigned)panel_finish_timeout, (unsigned)panel_bad);
     pc_log(s);
 }
 /* RGB666, change bounds calculated per eight-row strip. Always flush the whole
@@ -87,12 +106,12 @@ static int ui_refresh(uint16_t *next,uint16_t *last,int full)
         if(x0>=x1)continue;
         unsigned w=x1-x0;
         if(window(x0,y,w,8))return -1;
-        uint8_t *out=panel_dma;
+        uint8_t *out=panel_strip;
         for(unsigned j=0;j<8;j++){
             uint16_t *p=next+(y+j)*320+x0;
             for(unsigned i=0;i<w;i++,out+=3)pixel666(out,p[i]);
         }
-        if(bk_spi_dma_write_bytes(SPI_ID_1,panel_dma,24*w)!=BK_OK)return -1;
+        if(pc_lcd_tx(panel_strip,24*w)!=PC_OK)return -1;
         sent=1;
     }
     if(sent)frame_count++;
@@ -216,7 +235,7 @@ static void display_worker(void *arg)
     (void)arg;
     uint16_t *next=pc_frame_alloc(320*320*2), *last=pc_frame_alloc(320*320*2);
     uint8_t ver=0;
-    if(!next || !last || pc_hw_setup() || pc_lcd_init() ||
+    if(!next || !last || pc_hw_setup() || panel_bus_init() || pc_lcd_init() ||
         bk_spi_set_baud_rate(SPI_ID_1,26000000)!=BK_OK){
         ui_errors++;pc_log("LCD INIT FAILED");
         if(next)pc_frame_free(next);
@@ -234,6 +253,7 @@ static void display_worker(void *arg)
     unsigned oldmenu=0,oldchan=0,oldstore=0;
     for(;;){
         unsigned now=pc_now();
+        panel_progress(1);
         poll_menu(now);
         if(!ui_bios && now-probe>=3000){
             probe=now;
@@ -251,12 +271,14 @@ static void display_worker(void *arg)
             oldbat=-2;
         }
         if(ui_bios){
+            panel_progress(2);
             pc_key k;
             if(pc_keyboard_read(&k)){ui_bios=0;prevkey=-1;probe=now;}
             else if(k.state==PC_DOWN && prevkey!=k.code){prevkey=k.code;ui_press(k.code);}
             else if(k.state==PC_UP && prevkey==k.code)prevkey=-1;
         }
         now=pc_now();
+        if (panel_force) full=1;
         int changed=0;
         while(!rtos_pop_from_queue(&captions,&sub,0)){message=now;changed=1;}
         int m=ui_mode;
@@ -294,15 +316,24 @@ static void display_worker(void *arg)
             panel_drops=rm_speaker_drops();
             panel_peak=rm_peak();
 #endif
+            panel_progress(3);
             draw_panel(next,&v);
+            panel_progress(4);
             if(ui_refresh(next,last,full)){
-                ui_errors++;pc_log("LCD WRITE FAILED");full=1;pc_ms(200);continue;
+                ui_errors++;
+                panel_bad++;
+                if (panel_bad == 1) pc_log("LCD WRITE FAILED");
+                full=1;
+                pc_ms(40);
+                continue;
             }
+            panel_bad=0;
             uint16_t *p=last;last=next;next=p;
-            if(full){pc_log("LCD 320x320 FIRST FRAME");ui_report();}
+            if(prev < 0){pc_log("LCD 320x320 FIRST FRAME");ui_report();}
             full=0;draw=now;prev=m;blink=eye;oldvol=v.volume;oldbat=v.battery;oldwifi=v.wifi;
             oldmenu=menu.revision;oldchan=panel_ch;oldlink=link_rev;oldstore=panel_flash;
         }
+        panel_progress(5);
         pc_ms(12);
     }
 }

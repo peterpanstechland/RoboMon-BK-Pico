@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdatomic.h>
 #include <modules/aec_v3.h>
+#include <modules/pm.h>
 #include <os/mem.h>
 #include "duplex.h"
 #include "speech_level.h"
@@ -77,8 +78,9 @@ void mute_now(void)
 void duplex_end(void)
 {
     if (active) pc_mic_close();
-    active = 0;
     pc_spk_close();
+    if (active) bk_pm_module_vote_cpu_freq(PM_DEV_ID_AUDIO, PM_CPU_FRQ_DEFAULT);
+    active = 0;
     pc_mic_clear(mic, sizeof mic);
     pc_mic_clear(ref, sizeof ref);
     pc_mic_clear(clean, sizeof clean);
@@ -90,7 +92,15 @@ int duplex_active(void) { return active; }
 
 int duplex_begin(void)
 {
-    if (active || pc_mic_open()) return -1;
+    if (active) return -1;
+    /* Request a faster audio clock as in the SDK recorder. Release the frequency request
+     * on every exit, including an ADC setup failure. */
+    if (bk_pm_module_vote_cpu_freq(PM_DEV_ID_AUDIO, PM_CPU_FRQ_320M) != BK_OK)
+        return -1;
+    if (pc_mic_open()) {
+        bk_pm_module_vote_cpu_freq(PM_DEV_ID_AUDIO, PM_CPU_FRQ_DEFAULT);
+        return -1;
+    }
     active = 1;
     lpf[0] = lpf[1] = raw_dc = 0;
     speech_level = (SpeechLevel){24,256};
@@ -125,7 +135,10 @@ int capture_tick(int16_t *dst, unsigned *level)
         }
         return -1;
     }
-    last_frame = pc_now();
+    /* Keep the 20 ms cadence across a short encoder stall. The DMA reader
+     * drops older samples when more than two blocks are already queued. */
+    unsigned now = pc_now();
+    last_frame = now - last_frame >= 40 ? now - 20 : last_frame + 20;
     pc_spk_reference(ref, N);
     for (unsigned ch = 0; ch < 2; ++ch) {
         uint64_t power = 0;
@@ -159,6 +172,9 @@ int capture_local(void)
 {
     if (clean_level < 95) return 0;
     if (speaker_energy>200 && clean_level*3u<raw_level) return 0;
+    /* At high PWM gain an abrupt syllable from the carrier can trip the
+     * near-end gate. Require a stronger residual while the speaker is loud. */
+    if (speaker_energy > 1000 && clean_level * 10u < speaker_energy) return 0;
     return clean_level > noise*3 + 48;
 }
 const int16_t *capture_mono(void) { return raw_mono; }

@@ -13,6 +13,7 @@ typedef struct { char ip[16]; } netif_ip4_config_t;
 static unsigned ticks, joins, writes;
 static bool has_record, write_error, phone, enabled;
 static unsigned connected, tail,head,busy,ws,listening,speaking,waiting_at;
+static unsigned talk_pending, channel_idle, probe_channel, hello_at;
 static unsigned conversation,ota_ready,act_wait,ota_next;
 static char sid[96],ws_url[200],ws_token[420],ota_url[180];
 static atomic_flag network_guard=ATOMIC_FLAG_INIT;
@@ -90,6 +91,9 @@ static int bk_netif_get_ip4_config(int id,netif_ip4_config_t *ip)
 int main(void)
 {
     network_init();
+    talk_pending = channel_idle = probe_channel = hello_at = 1;
+    service_reset();
+    assert(!talk_pending && !channel_idle && !probe_channel && !hello_at);
     network_poll(RM_WIFI_OFF,ticks);
     assert(network.saved && !joins && !phone && !writes);
     assert(net_command(&(Command){.op="scan"}));
