@@ -8,7 +8,20 @@
 static NetworkView network;
 static unsigned ticks, ui_bt, state, saved_attempts, scan_request, error_at, disconnects;
 static bool speaking, listening, waiting_at, can_join;
-static void network_stop(void) { network.state=NW_SAVED; ++saved_attempts; }
+static unsigned closures;
+static void close_channel(int notify)
+{
+    assert(notify && (listening || speaking || waiting_at) && !ui_bt);
+    listening = speaking = waiting_at = false;
+    ++closures;
+}
+static void ui_text(const char *s) { assert(!*s); }
+static void network_stop(void)
+{
+    assert(!listening && !speaking && !waiting_at);
+    network.state=NW_SAVED;
+    ++saved_attempts;
+}
 static int rm_speaker_toggle(void)
 {
     if (!state) { state=1; return 0; }
@@ -71,5 +84,18 @@ int main(void)
     network.state=NW_IDLE;
     assert(bt_command("bton") && ui_bt);
     state=0; bt_poll(); assert(!ui_bt && !scan_request);
+    for (int mode = 0; mode < 3; ++mode) {
+        network.state=NW_UP;
+        scan_request=0;
+        listening=mode==0; waiting_at=mode==1; speaking=mode==2;
+        assert(bt_command("btkey") && ui_bt && !listening && !speaking && !waiting_at);
+        assert(closures==(unsigned)mode+1);
+        assert(bt_command("btkey") && closures==(unsigned)mode+1);
+        assert(bt_command("btoff") && !scan_request);
+        state=0;
+        bt_poll();
+        assert(!ui_bt && scan_request==3);
+    }
+    puts("PASS A2DP handoff: listening, waiting and speaking");
     puts("PASS A2DP: rate conversion, voice exclusion, disconnect, pairing timeout and rejoin");
 }

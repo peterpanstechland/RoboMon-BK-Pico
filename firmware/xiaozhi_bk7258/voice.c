@@ -19,6 +19,10 @@ extern void bk_webclient_set_timeout(int timeout_sec);
 #include <stdatomic.h>
 #include "duplex.h"
 #include "gate.h"
+#ifdef XZ_BT
+#include "speaker_request.h"
+enum { RX_ENTER_SPEAKER = 1 };
+#endif
 
 enum { MTU=1536, Q=96, PRE=9, HOLD_N=8, HOLD_CAP=1280 };
 typedef struct { unsigned len,type; uint32_t seq; char data[MTU+1]; } Packet;
@@ -483,9 +487,22 @@ static int receive(Packet *p)
 #endif
         }
     } else if (!strcmp(type,"stt") && sid[0]) {
+        const char *source = field(j, "session_id");
+        if (*source && strcmp(source, sid)) {
+            cJSON_Delete(j);
+            return 0;
+        }
         turn_stats.stt++;
         turn_report("STT");
-        ui_text(field(j,"text"));
+#ifdef XZ_BT
+        /* Dispatch only after receive() has released the JSON and the
+         * worker has consumed this queue entry. network_stop resets tail. */
+        if (!speaking && (listening || waiting_at) && turn_stats.sent &&
+            speaker_request(field(j, "text")))
+            rc = RX_ENTER_SPEAKER;
+        else
+#endif
+            ui_text(field(j,"text"));
     } else if (!strcmp(type,"tts") && sid[0]) {
 #ifndef XZ_TEST
         if (!conversation) {
@@ -958,7 +975,8 @@ static void codec_check(void)
 static int command(Command *c)
 {
 #ifdef XZ_BT
-    if ((panel_force || hello_at) && !strcmp(c->op,"bton")) return 0;
+    if ((panel_force || hello_at || probe_channel) &&
+        (!strcmp(c->op,"bton") || !strcmp(c->op,"btkey"))) return 0;
     if (bt_command(c->op)) return 0;
 #endif
     if (net_command(c)) return 0;
@@ -1062,7 +1080,7 @@ static void worker(void *arg)
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 5");
+    pc_log("XZ / TURN 6");
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();
     network_init();
@@ -1193,10 +1211,21 @@ static void worker(void *arg)
             {
                 int rc=receive(p);
                 tail++;
+#ifdef XZ_BT
+                if (rc == RX_ENTER_SPEAKER) {
+                    pc_log("PC2 / VOICE TO BT");
+                    bt_command("btkey");
+                    online=0;
+                    break;
+                }
+#endif
                 if (rc) goto fail;
             }
             break;
         }
+#ifdef XZ_BT
+        if (ui_bt) continue;
+#endif
         if (speaking && !primed && (hold_count()>=3 || pc_now()-started>=200)) {
             primed=1;
             gate=(Gate){0};

@@ -246,7 +246,13 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
         if (m==UI_PLAY) snprintf(line,sizeof line,"CH%u   RMS %u / %u",panel_ch,panel_l,panel_r);
         else if (m==UI_TONE) snprintf(line,sizeof line,"%s",panel_ch==1?"左声道":"右声道");
         else snprintf(line,sizeof line,"MIC 1  %u    MIC 2  %u",panel_l,panel_r);
-        phrase(160,231,16,EDGE,line);
+#ifdef XZ_BT
+        if (m == UI_LISTEN) {
+            phrase(160,222,16,EDGE,line);
+            phrase(160,244,16,GRAY,"可以说“进入蓝牙音箱”");
+        } else
+#endif
+            phrase(160,231,16,EDGE,line);
     } else if (v->caption && v->caption[0]) subtitles(v->caption,v->page);
     else if (m==UI_SPEAK && panel_prefs.barge==3) phrase(160,231,16,GRAY,"按 Esc 停止播报");
 #ifdef XZ_BT
@@ -261,6 +267,9 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
     else if(m==UI_SPEAK||m==UI_WAIT) keycap(16,"F1","停止");
     else if(m!=UI_BOOT) keycap(16,"F9","配网");
     if(m==UI_READY || m==UI_OFF || m==UI_WIFI || m==UI_ERROR) keycap(102,"F4","设置");
+#ifdef XZ_BT
+    if (m==UI_LISTEN || m==UI_WAIT || m==UI_SPEAK) keycap(102,"F5","蓝牙");
+#endif
     box(190,282,1,22,FAINT);
     pixel_text(204,286,"V/B",2,GRAY);
     for(int j=0;j<4;j++)box(250+5*j,297-3*j,3,4+3*j,v->volume*4>25*j?color:FAINT);

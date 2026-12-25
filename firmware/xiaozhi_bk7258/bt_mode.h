@@ -47,14 +47,21 @@ static int bt_command(const char *op)
         }
         return 1;
     }
-    if (!strcmp(op,"bton")) {
+    if (!strcmp(op,"bton") || !strcmp(op,"btkey")) {
         if (ui_bt) return 1;
-        if (speaking || listening || waiting_at || network.state==NW_SCAN ||
+        bool in_call = speaking || listening || waiting_at;
+        if ((in_call && !strcmp(op,"bton")) || network.state==NW_SCAN ||
             network.state==NW_PHONE || network.state==NW_JOIN || xz_portal_running()) {
             pc_log("PC2 / BT BUSY");
             return 1;
         }
         restore_station=network.state==NW_UP || network.state==NW_RETRY;
+        /* Finish capture, park the PWM and close the voice session before
+         * exposing A2DP. A late TTS packet must never re-open the speaker. */
+        if (in_call) {
+            close_channel(1);
+            ui_text("");
+        }
         network_stop();
         if (rm_speaker_toggle()) {
             bt_done();

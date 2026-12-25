@@ -24,6 +24,9 @@ j = sdk/'ap/components/json'
 run(args.cc, '-DCONFIG_CJSON_USE=1', '-I'+str(work/'stubs'), '-I'+str(j),
     root/'test_host.c', j/'cJSON.c', '-o', work/'voice.exe')
 run(work/'voice.exe')
+run(args.cc, '-DXZ_BT=1', '-DCONFIG_CJSON_USE=1', '-I'+str(work/'stubs'), '-I'+str(j),
+    root/'test_host.c', j/'cJSON.c', '-o', work/'voice_bt.exe')
+run(work/'voice_bt.exe')
 run(args.cc, '-Os', '-I'+str(root/'out/picocalc/ap'), root/'test_panel.c', '-o', work/'panel.exe')
 run(work/'panel.exe')
 run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I'+str(work/'stubs'),

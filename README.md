@@ -10,7 +10,7 @@
 
 [小智 PC2](wiki/xiaozhi.md) 使用板载双麦和 PicoCalc 内置左右喇叭。F2 本地双麦回听，F3 试音，F4 设置，F9 配网，F1 开始对话。上图为主机绘制的示例画面。
 
-**PC2.1 蓝牙音箱**　在[扩展版小智](wiki/xiaozhi.md)主页按 F5，手机选择 RoboMon Audio，按 F5 或 Esc 返回。与原 PC2 分开构建。升级前必读[分区说明](wiki/build.md)，此版仅支持 USB 更新。
+**PC2.1 蓝牙音箱**　在[扩展版小智](wiki/xiaozhi.md)正在聆听时说“进入蓝牙音箱”，或按 F5。手机选择 RoboMon Audio，按 F5 或 Esc 返回小智。与原 PC2 分开构建。升级前必读[分区说明](wiki/build.md)，此版仅支持 USB 更新。
 
 ## PicoCalc
 

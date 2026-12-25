@@ -14,10 +14,12 @@ These 320 × 320 previews use the device renderer with example values. The devic
 
 The previews use example counters. PC2.1 uses an [extended USB-only build](build.md). PC2 remains separately buildable.
 
-1. Press F5 from idle. End any voice conversation with Esc first. Bluetooth speaker mode suspends Wi-Fi and keeps microphones off.
+1. Press **F1** when XiaoZhi is ready. Wait for 正在聆听 and say **“进入蓝牙音箱”**. Pause or press F1 to submit. The board switches on receipt of the speech recognition result, before the assistant speaks. **F5** also opens the speaker from standby or during a conversation.
 2. Select **RoboMon Audio** on your phone within 120 seconds. Only open pairing when needed. Forget a stale phone pairing if necessary.
-3. Start with the wheel and phone volume low. Select the device for media output. V/B changes digital volume. The display shows input rate, decoded frames and drops. F5 or Esc disconnects and waits for the decoder to release PWM. If Wi-Fi was up it will attempt to reconnect.
+3. Start with the wheel and phone volume low. Select the device for media output. V/B changes digital volume. The display shows input rate, decoded frames and drops. F5 or Esc disconnects and waits for the decoder to release PWM. If Wi-Fi was up it will attempt to reconnect. Wait for 小智就绪, then press F1 to start a new conversation.
 4. [Classic Bluetooth A2DP](../../firmware/picocalc_bk7258/ap/speaker.c) accepts SBC. The [resampler](../../firmware/xiaozhi_bk7258/bt_pcm.h) handles 16, 32, 44.1 and 48 kHz, mixes stereo, filters higher rates and feeds both speakers the same 16 kHz signal. This mode has no headset microphone. The standalone diagnostics still route Bluetooth to J9.
+
+The [command matcher](../../firmware/xiaozhi_bk7258/speaker_request.h) accepts complete Chinese requests such as “切换到蓝牙音箱模式” or “打开蓝牙音响”. It ignores assistant replies and questions such as “怎么进入蓝牙音箱”. Voice entry requires an online recognition result. The speaker pauses Wi-Fi and closes both microphones, so use F5 or Esc to return. No voice command is active in speaker mode.
 
 The [BK7258](https://www.bekencorp.com/en/goods/detail/cid/60.html) supports 2.4 GHz single-band Wi-Fi 6 (802.11b/g/n/ax). The CP enables WIFI6 and WIFI6_CODE_STACK. A 5 GHz-only network will not appear. After receiving an IP the application queries SDK support mode. A value of 2 indicates HE support. It does not measure throughput or per-packet modulation.
 

@@ -154,8 +154,10 @@ static void ui_press(unsigned key)
         if (key=='v' || key=='V') ui_command("down");
         return;
     }
-    if (key==F5_KEY && !menu.page && (m==UI_OFF || m==UI_WIFI || m==UI_READY || m==UI_ERROR)) {
-        ui_command("bton");
+    if (key==F5_KEY && !menu.page &&
+        (m==UI_OFF || m==UI_WIFI || m==UI_READY || m==UI_ERROR ||
+         m==UI_LISTEN || m==UI_WAIT || m==UI_SPEAK)) {
+        ui_command("btkey");
         return;
     }
 #endif

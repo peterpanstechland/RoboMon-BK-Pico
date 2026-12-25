@@ -6,7 +6,7 @@
 
 ## PC2.1 · F5 蓝牙音箱
 
-带 --bt 构建的扩展版可以从待机页按 F5，手机选择 RoboMon Audio，F5 或 Esc 退出。音箱模式暂停小智、关闭话筒，退出后恢复先前的网络连接。与经典蓝牙音箱自检使用不同输出，PC2.1 走 PicoCalc 的 P22/P23。
+带 --bt 构建的扩展版在小智聆听时说“进入蓝牙音箱”或按 F5 即可切换。手机选择 RoboMon Audio，按 F5 或 Esc 返回小智。音箱模式暂停小智、关闭话筒，退出后恢复先前的网络连接。与经典蓝牙音箱自检使用不同输出，PC2.1 走 PicoCalc 的 P22/P23。
 
 **仅 USB 更新**。请先阅读[扩展分区和回退说明](../../wiki/build.md)。默认构建是原布局 PC2，不带蓝牙音箱。PC2.1 调用方式如下。
 
@@ -14,7 +14,7 @@
 python -X utf8 firmware/xiaozhi_bk7258/build.py ../bk_avdk_smp C:/bk/arm/bin C:/bk/work-xzbt --bt
 ~~~
 
-PC2.1 is an explicit USB-only build with an extended AP. Read the [partition and rollback notes](../../wiki/en/build.md) before installing. F5 opens a two-minute A2DP window, F5 or Esc returns to voice mode. BLE GATT control and headset calls are outside this application.
+PC2.1 is an explicit USB-only build with an extended AP. Read the [partition and rollback notes](../../wiki/en/build.md) before installing. Say “进入蓝牙音箱” while listening online or press F5 to open a two-minute A2DP pairing window. F5 or Esc returns to XiaoZhi with the microphones off. BLE GATT control and headset calls are outside this application.
 
 ## Driver and application boundaries
 

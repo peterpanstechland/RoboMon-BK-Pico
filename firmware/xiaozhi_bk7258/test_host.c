@@ -158,6 +158,42 @@ static void finish_test(void)
     offline();
     puts("PASS explicit F1, silent tail, STT, early TTS, cancellation");
 }
+#ifdef XZ_BT
+static void speaker_request_test(void)
+{
+    assert(speaker_request("进入蓝牙音箱"));
+    assert(speaker_request("小智，请帮我切换到蓝牙音响模式。"));
+    assert(speaker_request(" 打开 蓝牙 音箱！"));
+    assert(!speaker_request("我不想进入蓝牙音箱"));
+    assert(!speaker_request("怎样进入蓝牙音箱？"));
+    assert(!speaker_request("进入蓝牙音箱吗"));
+    assert(!speaker_request("进入蓝牙音箱？"));
+    assert(!speaker_request("蓝牙音箱"));
+    assert(!speaker_request("请解释“进入蓝牙音箱”"));
+    assert(!speaker_request(""));
+    Packet request = {.type=1};
+    strcpy(request.data,"{\"type\":\"stt\",\"text\":\"进入蓝牙音箱。\"}");
+    text_msg("{\"type\":\"hello\",\"session_id\":\"s4\"}");
+    assert(!receive(&request)); /* no active turn */
+    order=1;
+    assert(!listen_now());
+    assert(!receive(&request)); /* no microphone packet yet */
+    voice=1; energy=700;
+    for (unsigned i=0; i<6; ++i) assert(!tick());
+    unsigned before = turn_stats.stt;
+    text_msg("{\"type\":\"stt\",\"session_id\":\"old\",\"text\":\"进入蓝牙音箱。\"}");
+    assert(turn_stats.stt == before);
+    text_msg("{\"type\":\"stt\",\"text\":\"不要进入蓝牙音箱\"}");
+    text_msg("{\"type\":\"tts\",\"state\":\"sentence_start\",\"text\":\"进入蓝牙音箱\"}");
+    assert(receive(&request)==RX_ENTER_SPEAKER);
+    assert(!end_turn(1) && waiting_at);
+    assert(receive(&request)==RX_ENTER_SPEAKER);
+    offline();
+    assert(!receive(&request));
+    puts("PASS speaker request: STT, session, punctuation, exclusions and stale messages");
+}
+#endif
+
 int main(void)
 {
     assert(!xz_aes_selftest());
@@ -191,5 +227,8 @@ int main(void)
     assert(!live && !sid[0] && tail==head && !speaking);
     follow_test();
     finish_test();
+#ifdef XZ_BT
+    speaker_request_test();
+#endif
     puts("PASS");
 }
