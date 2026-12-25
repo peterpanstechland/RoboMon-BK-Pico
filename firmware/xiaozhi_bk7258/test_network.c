@@ -53,7 +53,7 @@ static int rm_join(const char *s,const char *key)
 }
 static int xz_portal_start(char *s,unsigned n,const char *key)
 {
-    assert(!phone && strlen(key)==12);
+    assert(!phone && !key[0]);
     snprintf(s,n,"Test");
     phone=true;
     return 0;

@@ -19,6 +19,7 @@ static const char page[] =
 #include "portal_page.inc"
 ;
 static _Atomic int running, alive, pending;
+static char http_buf[2304];
 static unsigned ap_ch;
 static char ap_name[20];
 static WifiProfile request;
@@ -109,10 +110,10 @@ static int captive(const char *path)
 }
 static void client_io(int fd)
 {
-    char buf[2304];
+    char *buf = http_buf;
     int n = 0;
-    while (n < (int)sizeof buf - 1) {
-        int r = recv(fd, buf + n, sizeof buf - 1 - n, 0);
+    while (n < (int)sizeof http_buf - 1) {
+        int r = recv(fd, buf + n, sizeof http_buf - 1 - n, 0);
         if (r <= 0) break;
         n += r;
         buf[n] = 0;
@@ -141,7 +142,7 @@ static void client_io(int fd)
             if (!strncasecmp(p, "Content-Type: application/json", 30)) json = 1;
             p = end+2;
         }
-        if (body && json && len > 0 && len < (int)sizeof buf - (body-buf)) {
+        if (body && json && len > 0 && len < (int)sizeof http_buf - (body-buf)) {
             int need = (int)(body-buf) + len;
             while (n < need) {
                 int got = recv(fd, buf+n, need-n, 0);
@@ -157,7 +158,7 @@ static void client_io(int fd)
     else if (!strcmp(method, "GET") && captive(path)) redirect(fd);
     else if (!strcmp(method, "GET")) reply(fd, "200 OK", "text/html; charset=utf-8", page);
     else reply(fd, "404 Not Found", "text/plain", "not found");
-    scrub(buf, sizeof buf);
+    scrub(buf, sizeof http_buf);
 }
 static void portal_task(void *arg)
 {
@@ -167,7 +168,7 @@ static void portal_task(void *arg)
     struct sockaddr_in a = {0};
     a.sin_family = AF_INET;
     a.sin_port = htons(80);
-    a.sin_addr.s_addr = inet_addr("192.168.4.1");
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
     if (fd < 0 || setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on) ||
         bind(fd, (struct sockaddr *)&a, sizeof a) || listen(fd, 2)) {
         if (fd >= 0) closesocket(fd);
@@ -216,6 +217,7 @@ static int quiet_channel(void)
 }
 static int start_ap(const char *password)
 {
+    (void)password;
     netif_ip4_config_t ip = {0};
     strcpy(ip.ip, "192.168.4.1");
     strcpy(ip.mask, "255.255.255.0");
@@ -227,9 +229,10 @@ static int start_ap(const char *password)
     memset(ap.password, 0, sizeof ap.password);
     memcpy(ap.ssid, ap_name, strlen(ap_name));
     ap.channel = ap_ch ? ap_ch : quiet_channel();
-    memcpy(ap.password, password, strlen(password));
-    ap.security = WIFI_SECURITY_WPA2_AES;
-    ap.max_con = 1;
+    /* WPA2 on this softAP drops the phone and closes its login page.
+     * The hotspot is open, one name, and gone after the handoff. */
+    ap.security = WIFI_SECURITY_NONE;
+    ap.max_con = 2;
     ap.disable_dns_server = 0;
     int result = bk_wifi_ap_set_config(&ap);
     scrub(ap.password, sizeof ap.password);
@@ -243,7 +246,8 @@ static int start_ap(const char *password)
 }
 int xz_portal_start(char *name, unsigned cap, const char *password)
 {
-    if (alive || running || strlen(password) != 12) return -1;
+    (void)password;
+    if (alive || running) return -1;
     uint8_t m[6] = {0};
     if (bk_wifi_sta_get_mac(m) && bk_wifi_ap_get_mac(m)) return -1;
     snprintf(ap_name, sizeof ap_name, "Xiaozhi-%02X%02X", m[4], m[5]);
@@ -253,10 +257,15 @@ int xz_portal_start(char *name, unsigned cap, const char *password)
     pending = 0;
     running = alive = 1;
     if (rtos_create_thread(NULL, BEKEN_DEFAULT_WORKER_PRIORITY, "portal",
-                           portal_task, 10240, NULL)) {
+                           portal_task, 12288, NULL)) {
         running = alive = 0;
         bk_wifi_ap_stop();
         return -1;
+    }
+    {
+        char line[48];
+        snprintf(line, sizeof line, "PORTAL / %s / CH %u / OPEN", ap_name, ap_ch);
+        pc_log(line);
     }
     pc_log("PORTAL / WAIT 192.168.4.1");
     return 0;

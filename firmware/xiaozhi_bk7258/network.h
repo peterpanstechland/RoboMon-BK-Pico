@@ -149,19 +149,13 @@ static void start_join(bool fresh)
 
 static void show_phone(void)
 {
-    static const char symbols[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    uint8_t data[12];
     network.state = NW_FAIL;
-    if (!bk_fill_rand(data, sizeof data)) {
-        for (unsigned i = 0; i < sizeof data; ++i) network.secret[i] = symbols[data[i] & 31];
-        network.secret[12] = 0;
-        scrub(data, sizeof data);
-        if (!xz_portal_start(network.ap, sizeof network.ap, network.secret)) {
-            network.state = NW_PHONE;
-            network.seconds = 180;
-            next_status = pc_now();
-            deadline = next_status + 180000;
-        }
+    network.secret[0] = 0;
+    if (!xz_portal_start(network.ap, sizeof network.ap, "")) {
+        network.state = NW_PHONE;
+        network.seconds = 180;
+        next_status = pc_now();
+        deadline = next_status + 180000;
     }
     if (network.state != NW_PHONE) clear_phone();
     publish_network();

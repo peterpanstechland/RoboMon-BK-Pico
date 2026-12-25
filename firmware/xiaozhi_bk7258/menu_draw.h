@@ -113,8 +113,8 @@ static void draw_menu(void)
     } else if (net->state==NW_PHONE) {
         left_text(20,85,16,GRAY,"1  连接临时热点");
         left_text(36,108,16,WHITE,net->ap);
-        left_text(20,137,16,GRAY,"2  输入一次性密码");
-        left_text(36,160,16,MINT,net->secret);
+        left_text(20,137,16,GRAY,"2  热点没有密码");
+        left_text(36,160,16,MINT,"连上后保持这个热点");
         left_text(20,189,16,GRAY,"3  用手机浏览器打开");
         left_text(36,212,16,WHITE,"http://192.168.4.1");
         snprintf(val,sizeof val,"剩余 %u 秒",net->seconds);

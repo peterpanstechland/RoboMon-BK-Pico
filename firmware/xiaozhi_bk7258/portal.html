@@ -15,7 +15,7 @@ input:focus,button:focus{outline:2px solid #56edc3}input{margin:5px 0 14px}input
 </style>
 <main><header><span>&gt;_ ROBOMON</span><span>PICO · XZ</span></header>
 <h1>连接无线网络</h1>
-<p>选择 2.4 GHz 网络，也可以手动输入隐藏网络。请在配网期间保持连接当前热点。</p>
+<p>这个热点没有密码。选择 2.4 GHz 网络，也可以手动输入。请在配网期间保持连接当前热点。</p>
 <div id="net">正在读取网络列表…</div>
 <form id="form" autocomplete="off">
 <label>网络名称<input id="ssid" required spellcheck="false" autocapitalize="none" maxlength="32"></label>
@@ -31,7 +31,8 @@ const $=id=>document.getElementById(id),msg=$('msg'),net=$('net');
 $('show').onchange=()=>{$('pw').type=$('show').checked?'text':'password'};
 async function scan(){
  try{
-  const list=(await(await fetch('/scan')).json()).ap_list;
+  const body=await(await fetch('/scan')).json();
+  const list=Array.isArray(body.ap_list)?body.ap_list:[];
   net.textContent=list.length?'':'没有找到网络，请手动填写';
   list.forEach(a=>{
    const b=document.createElement('button'),l=document.createElement('span'),r=document.createElement('small');

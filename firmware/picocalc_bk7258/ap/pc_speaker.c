@@ -26,7 +26,7 @@ static uint32_t previous;
 static bool streaming;
 enum { REF_RING = 1024, REF_MASK = REF_RING - 1 };
 static _Atomic unsigned played[REF_RING], clocked;
-static _Atomic unsigned discard, closing;
+static _Atomic unsigned discard;
 static unsigned last_duty;
 
 static void stream_irq(void)
@@ -42,12 +42,11 @@ static void stream_irq(void)
     if (i != w) {
         duty = fifo[i & MASK];
         atomic_store_explicit(&consumed, i + 1, memory_order_release);
-    } else if (atomic_load_explicit(&closing, memory_order_relaxed)) {
-        duty = last_duty;
     } else {
-        /* Short decay on a gap. Do not restart PWM between Opus packets. */
-        int diff = (int)last_duty - SPK_CENTER;
-        duty = SPK_CENTER + diff * 15 / 16;
+        /* Hold the last sample across a gap. Falling to center in about
+         * one millisecond is the crackle between Opus packets. The close
+         * path already queues its own ramp, so this is not that ramp. */
+        duty = last_duty;
     }
     last_duty = duty;
     pwm_ll_set_ccr4_value(UNIT, duty);
@@ -150,8 +149,13 @@ static int start_output(unsigned route, uint64_t *start)
 {
     if (bk_pwm_driver_init() != BK_OK || bk_timer_driver_init() != BK_OK)
         return 41;
-    if (bk_timer_get_enable_status() & (1u << SAMPLE_TIMER))
-        return 42;
+    /* A previous reply can leave the sample timer enabled. Stopping it here
+     * lets the next utterance open instead of failing the whole turn. */
+    if (bk_timer_get_enable_status() & (1u << SAMPLE_TIMER)) {
+        bk_timer_stop(SAMPLE_TIMER);
+        if (bk_timer_get_enable_status() & (1u << SAMPLE_TIMER))
+            return 42;
+    }
     unsigned active = 0;
     int rc = 43;
     bool running = false;
@@ -274,7 +278,7 @@ int pc_spk_open(void)
     for (unsigned i = 0; i < REF_RING; ++i)
         played[i] = SPK_CENTER;
     last_duty = SPK_CENTER;
-    clocked = consumed = discard = closing = 0;
+    clocked = consumed = discard = 0;
     pushed = SPK_RAMP;
     streaming = true;
     uint64_t start;
@@ -330,7 +334,6 @@ void pc_spk_close(void)
         pc_ms(1);
     pc_ms(6);
     if (!discard) {
-        closing = 1;
         unsigned w = pushed;
         for (unsigned i = 0; i < SPK_RAMP; ++i)
             fifo[(w + i) & MASK] = pc_compare(NULL, 0, SPK_RAMP + i, 1);

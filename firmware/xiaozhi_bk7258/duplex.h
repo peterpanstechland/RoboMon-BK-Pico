@@ -3,10 +3,12 @@
 enum { N=320 };
 int duplex_init(void);
 int duplex_begin(void);
+int duplex_active(void);
 void duplex_end(void);
 void mute_now(void);
 int capture_tick(int16_t *dst,unsigned *level);
 int render_begin(void);
+void render_end(void);
 unsigned mic_level(unsigned ch);
 /* 1 when this frame is the user, not speaker leakage. Call after capture_tick. */
 int capture_local(void);

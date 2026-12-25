@@ -45,7 +45,7 @@ The initial upgrade waits for local confirmation before reusing legacy credentia
 
 1. **Scan** shows up to 24 nearby 2.4 GHz networks ordered by signal strength. F5 refreshes. Enter selects a name. Type the masked password, Backspace edits, Enter submits and Esc cancels. Inactive editing expires after 90 seconds.
 2. **Hidden network** accepts a printable ASCII name and password. Leave the password blank for an open network. Select non-ASCII names from the scan or use a phone.
-3. **Phone setup** starts a single-client WPA2 hotspot for up to 180 seconds. Use the name and random 12-character password on screen. Open http://192.168.4.1 on the phone. Submission acknowledges receipt. The AP closes before the device attempts to join the target network. Check the PicoCalc for the IP result. Esc closes the AP.
+3. **Phone setup** starts an open hotspot for up to 180 seconds, for at most two devices. Use the name on screen. Open http://192.168.4.1 on the phone. Submission acknowledges receipt. The AP closes before the device attempts to join the target network. Check the PicoCalc for the IP result. Esc closes the AP.
 4. **Reconnect** uses the last successful profile. A join waits up to 20 seconds. A dropped link gets up to three retries. The unit stays offline after failure.
 5. **Forget** requires a second Enter. This clears the saved network and associated service URL while keeping the client identity and preferences.
 

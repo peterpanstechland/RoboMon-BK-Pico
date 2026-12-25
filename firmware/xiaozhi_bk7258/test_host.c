@@ -32,9 +32,11 @@ static int opus_encode(int *e,int16_t *samples,int n,unsigned char *p,int cap)
 static int opus_decode(int *d,unsigned char *buf,int len,int16_t *out,int cap,int fec)
 { decoded++; return 960; }
 int duplex_begin(void) { live=1; return 0; }
+int duplex_active(void) { return live; }
 void duplex_end(void) { live=0; }
 void mute_now(void) { muted=1; }
 int render_begin(void) { return 0; }
+void render_end(void) {}
 int render_tick(const int16_t *p) { muted=0; return 0; }
 int render_play(const int16_t *p) { return render_tick(p); }
 int render_hold(void) { return 0; }
@@ -80,7 +82,7 @@ int main(void)
     assert(listening && live);
     voice=0;
     for (int i=0;i<35;i++) assert(!tick());
-    assert(order==3 && !live && !listening);
+    assert(order==3 && live && !listening);
     text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
     assert(live);
     muted=0;

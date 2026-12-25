@@ -52,13 +52,18 @@ static int start_rx(uint32_t fifo)
     cfg.src.end_addr = fifo + 4;
     cfg.dst.start_addr = (uint32_t)rx;
     cfg.dst.end_addr = cfg.dst.start_addr + sizeof rx;
-    ring_buffer_init(&input, (uint8_t *)rx, sizeof rx, id, RB_DMA_TYPE_WRITE);
-    if (bk_dma_init(id, &cfg) != BK_OK || bk_dma_set_transfer_len(id, 1024) != BK_OK ||
+    /* One 20 ms stereo block. A 1024-byte transfer stops short of that block,
+     * the reader never runs, and the DMA pause address is never moved. */
+    if (bk_dma_init(id, &cfg) != BK_OK || bk_dma_set_transfer_len(id, sizeof pair) != BK_OK)
+        return PC_IO;
 #if CONFIG_SPE
-        bk_dma_set_src_sec_attr(id, DMA_ATTR_SEC) != BK_OK ||
-        bk_dma_set_dest_sec_attr(id, DMA_ATTR_SEC) != BK_OK ||
+    if (bk_dma_set_src_sec_attr(id, DMA_ATTR_SEC) != BK_OK ||
+        bk_dma_set_dest_sec_attr(id, DMA_ATTR_SEC) != BK_OK)
+        return PC_IO;
 #endif
-        bk_dma_start(id) != BK_OK)
+    ring_buffer_init(&input, (uint8_t *)rx, sizeof rx, id, RB_DMA_TYPE_WRITE);
+    ring_buffer_clear(&input);
+    if (bk_dma_start(id) != BK_OK)
         return PC_IO;
     return PC_OK;
 }
@@ -126,7 +131,7 @@ int pc_mic_open(void)
         rc = 6;
         goto done;
     }
-    if (bk_aud_adc_start() != BK_OK) {
+    if (bk_aud_adc_set_adcl_wr_threshold(8) != BK_OK || bk_aud_adc_start() != BK_OK) {
         rc = 13;
         goto done;
     }
@@ -138,14 +143,25 @@ done:
 
 int pc_mic_poll(int16_t *lr, size_t count)
 {
+    int dropped;
     if (!adc_open || !lr || count < 2 * BLOCK || id >= DMA_ID_MAX)
         return PC_INVALID;
-    unsigned fill = ring_buffer_get_fill_size(&input);
-    if (fill >= sizeof(rx) - 8 || bk_dma_get_repeat_wr_pause(id))
-        return PC_IO;
-    if (fill < sizeof pair)
-        return 0;
-    return ring_buffer_read(&input, (uint8_t *)lr, sizeof pair) == sizeof pair ? 1 : PC_IO;
+    /* A paused DMA means the ring is full of samples, not that the mic died.
+     * Drop the stale blocks and return the newest one so the channel restarts. */
+    for (dropped = 0; dropped < 8; dropped++) {
+        unsigned fill = ring_buffer_get_fill_size(&input);
+        int paused = bk_dma_get_repeat_wr_pause(id);
+        if (fill < sizeof pair)
+            return paused ? PC_IO : 0;
+        if (fill <= sizeof pair * 2 || dropped == 7) {
+            if (ring_buffer_read(&input, (uint8_t *)lr, sizeof pair) != sizeof pair)
+                return PC_IO;
+            return 1;
+        }
+        if (ring_buffer_read(&input, (uint8_t *)lr, sizeof pair) != sizeof pair)
+            return PC_IO;
+    }
+    return PC_IO;
 }
 
 int pc_mic_record(int16_t *clips, size_t samples, Meter m[2], const _Atomic bool *cancel,

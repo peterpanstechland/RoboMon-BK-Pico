@@ -52,7 +52,6 @@ static void ui_state(void)
     unsigned now=pc_now();
     int link=rm_wifi_state();
     ui_wifi=link;
-    if(waiting_at && now-waiting_at>30000){waiting_at=0;conversation=false;}
     if(error_at && now-error_at>2500)error_at=0;
     int m=error_at?UI_ERROR:listening?UI_LISTEN:speaking?UI_SPEAK:
         waiting_at?UI_WAIT:sid[0]?UI_READY:busy?UI_WS:
@@ -176,7 +175,7 @@ static void ui_press(unsigned key)
         else ui_command("stop");
         return;
     }
-    if (key == F1_KEY && m==UI_READY) ui_command("talk");
+    if (key == F1_KEY && (m==UI_READY || m==UI_WIFI || m==UI_WS)) ui_command("talk");
     if (key == F1_KEY && m==UI_LISTEN) ui_command("finish");
     if (key == F1_KEY && (m==UI_WAIT || m==UI_SPEAK)) ui_command("stop");
     if (m==UI_LISTEN || m==UI_SPEAK || m==UI_WAIT || m==UI_BOOT) return;

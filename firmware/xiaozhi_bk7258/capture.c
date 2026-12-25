@@ -86,6 +86,8 @@ void duplex_end(void)
     levels[0] = levels[1] = 0;
 }
 
+int duplex_active(void) { return active; }
+
 int duplex_begin(void)
 {
     if (active || pc_mic_open()) return -1;
@@ -98,13 +100,31 @@ int duplex_begin(void)
 }
 
 int render_begin(void) { return pc_spk_open(); }
+void render_end(void) { pc_spk_close(); }
 
 int capture_tick(int16_t *dst, unsigned *level)
 {
     if (!active) return -2;
+    /* One 20 ms frame. A tight loop used to drain the ring in a few
+     * milliseconds, so barge-in grace expired before any real speech
+     * and the speaker was fed in a burst. */
+    if (pc_now() - last_frame < 20)
+        return -1;
     int rc = pc_mic_poll(mic, 2*N);
-    if (rc < 0 || pc_now() - last_frame > 400) return -2;
-    if (!rc) return -1;
+    /* A ready block is always consumed. The old check discarded it once
+     * 400 ms had passed since open, which is what F1 hit: the first poll
+     * landed on that deadline and the screen became a network error. */
+    if (rc < 0) {
+        pc_log("MIC / POLL FAIL");
+        return -2;
+    }
+    if (!rc) {
+        if (pc_now() - last_frame > 1500) {
+            pc_log("MIC / STALL");
+            return -2;
+        }
+        return -1;
+    }
     last_frame = pc_now();
     pc_spk_reference(ref, N);
     for (unsigned ch = 0; ch < 2; ++ch) {
@@ -149,7 +169,9 @@ int render_tick(const int16_t *src)
 
 int render_play(const int16_t *src)
 {
-    if (pc_spk_pending() >= 2u*N) return 1;
+    /* Four frames is 80 ms. Two frames ran dry while AEC was still working,
+     * and each dry sample slews the PWM toward silence. That is the crackle. */
+    if (pc_spk_pending() >= 4u*N) return 1;
     return render_tick(src);
 }
 

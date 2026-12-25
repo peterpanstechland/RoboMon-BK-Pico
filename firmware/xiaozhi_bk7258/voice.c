@@ -39,6 +39,7 @@ static void hold_clear(int reset_seq);
 static Gate gate;
 #ifndef XZ_TEST
 static bool conversation;
+static int talk_pending;
 #endif
 
 #ifdef XZ_TEST
@@ -120,8 +121,14 @@ static int listen_now(void)
         pos=total=0;
         hold_clear(0);
         if (control("\"type\":\"abort\",\"reason\":\"wake_word_detected\"")) return -1;
-    } else if (duplex_begin()) return -1;
-    if (control("\"type\":\"listen\",\"state\":\"start\",\"mode\":\"auto\"")) return -1;
+    } else if (duplex_begin()) {
+        pc_log("LISTEN / MIC FAIL");
+        return -1;
+    }
+    if (control("\"type\":\"listen\",\"state\":\"start\",\"mode\":\"auto\"")) {
+        pc_log("LISTEN / SEND FAIL");
+        return -1;
+    }
     listening=1;
 #ifndef XZ_TEST
     conversation = true;
@@ -142,13 +149,28 @@ static int encode(const int16_t *frame)
     used=0;
     unsigned char packet[512];
     int n=opus_encode(enc,up,3*N,packet,sizeof packet);
-    return n>0?send_frame((char *)packet,n,1):-1;
+    if (n<=0) return -1;
+    if (!send_frame((char *)packet,n,1)) return 0;
+#ifndef XZ_TEST
+    pc_log("LISTEN / UDP FAIL");
+#endif
+    return -1;
 }
 static int end_turn(void)
 {
     static const int16_t zeros[N];
     while (used) if (encode(zeros)) return -1;
-    stop_audio();
+    /* Leave the mic open. Closing it here and opening it again for the
+     * reply is what froze the screen on 等待小智回复. */
+    listening=0;
+    heard=used=silence=0;
+    /* The amp must be quiet before the server is asked for the reply.
+     * A held PWM sample from the previous sentence was still in the mic. */
+    render_end();
+    ui_level=0;
+#ifndef XZ_TEST
+    ui_left=ui_right=0;
+#endif
     waiting_at=pc_now();
     pc_log("WAIT TTS");
     return control("\"type\":\"listen\",\"state\":\"stop\"");
@@ -169,28 +191,48 @@ static int tick(void)
     if (valid<PRE) valid++;
     if (speaking) {
         /* Prefill ticks keep the mic ring moving, but they must not age the
-         * barge gate: that grace belongs to the start of real audio. */
+         * barge gate: that grace belongs to the start of real audio.
+         * Playback is fed from the main loop, not from this mic tick. */
         if (primed && interrupt_voice(&gate,capture_local(),level,threshold)) {
             if (listen_now()) return -1;
             for (unsigned i=valid;i;i--) if (encode(history[(cursor+PRE-i)%PRE])) return -1;
-        } else if (pos<total) {
-            int paced=render_play(pcm+pos);
-            if (paced<0) return -1;
-            if (paced>0) return 0;
-            unsigned peak=0;
-            for(int i=0;i<N;i++){
-                int a=pcm[pos+i];if(a<0)a=-a;
-                if((unsigned)a>peak)peak=a;
-            }
-            ui_level=peak/4;
-            pos+=N;
-        } else if (!draining && render_hold()) return -1;
+        }
     } else if (listening) {
         if (encode(frame)) return -1;
         if (speech && level>=threshold) { heard=1; silence=0; }
         else silence++;
+#ifndef XZ_TEST
+        if (ui_follow) {
+            /* Continuous mode. The server decides the end of the turn.
+             * A local listen stop after a short pause is what dropped
+             * round two: the stop went out, no reply came back. */
+            if (heard && silence==35) pc_log("LISTEN / SERVER");
+            if (pc_now()-started>60000) return end_turn();
+            return 0;
+        }
+#endif
         if ((heard && silence>=35) || pc_now()-started>15000) return end_turn();
     }
+    return 0;
+}
+static int feed_speaker(void)
+{
+    if (!speaking || !primed) return 0;
+    if (pos<total) {
+        int paced=render_play(pcm+pos);
+        if (paced<0) return -1;
+        if (paced>0) return 0;
+        unsigned peak=0;
+        for (int i=0;i<N;i++) {
+            int a=pcm[pos+i];
+            if (a<0) a=-a;
+            if ((unsigned)a>peak) peak=a;
+        }
+        ui_level=peak/4;
+        pos+=N;
+        return 0;
+    }
+    if (!draining && render_hold()) return -1;
     return 0;
 }
 static const char *field(cJSON *o,const char *name)
@@ -227,6 +269,8 @@ static int decode_opus(const unsigned char *data,int len)
         if (n%3) n-=n%3;
         int m=n*2/3;
         if (m<=0 || m%N || m>6*N) return -1;
+        /* 24 kHz to 16 kHz, linear at 3:2. Even outputs sit on a source
+         * sample. Odd outputs sit halfway between the next pair. */
         for (int i=0;i<m;i++) {
             int s=i*3/2,a=hi[s],b=s+1<n?hi[s+1]:a;
             pcm[i]=(int16_t)(a+((b-a)*((i*3)&1))/2);
@@ -263,6 +307,7 @@ static int hold_take(void)
 static int begin_auto_listen(void)
 {
     mute_now();
+    render_end();
     hold_clear(0);
     speaking=draining=primed=0;
     drain_at=0;
@@ -306,30 +351,82 @@ static int receive(Packet *p)
             opus_decoder_init(dec,down_rate,1);
 #endif
             pc_log(down_rate==24000?"READY / 24 KHZ / F1 TALK":"READY / F1 TALK");
+#ifndef XZ_TEST
+            /* F1 during reconnect is remembered until this hello lands. */
+            if (talk_pending) {
+                talk_pending=0;
+                if (listen_now()) rc=-1;
+            }
+#endif
         }
     } else if (!strcmp(type,"stt") && sid[0]) {
         ui_text(field(j,"text"));
     } else if (!strcmp(type,"tts") && sid[0]) {
 #ifndef XZ_TEST
-        if (!conversation) { cJSON_Delete(j); return 0; }
+        if (!conversation) {
+            pc_log("TTS / SKIP");
+            cJSON_Delete(j);
+            return 0;
+        }
 #endif
-        if (!strcmp(state,"start") && !speaking && !listening) {
-            stop_audio();
-            gate=(Gate){0};
-            opus_decoder_ctl(dec,OPUS_RESET_STATE);
-            decoded_since_reset=0;
-            if (duplex_begin() || render_begin()) rc=-1;
-            else {
-                speaking=1;
-                /* The host test feeds one packet at a time and expects it to play.
-                 * On device, wait until a few frames are queued so UDP jitter
-                 * does not open a hole in the DMA. */
-                primed=0;
+        if (!strcmp(state,"start")) {
+            draining=0;
+            drain_at=0;
+#ifndef XZ_TEST
+            /* The next reply may number its UDP packets from 1 again.
+             * Keeping the old counter drops that audio, so 正在思考 ends
+             * with nothing played. */
+            xz_udp_new_stream();
+#endif
+            if (speaking) {
+                /* The next sentence often arrives before the first one has
+                 * drained. Dropping that start used to end the second round. */
+                gate=(Gate){0};
+                pc_log("TTS / NEXT");
+            } else if (listening || duplex_active()) {
+                /* Mic is already running from listen or follow-listen.
+                 * Only the speaker needs to start. */
+                listening=0;
+                heard=0;
+                used=silence=0;
+                pos=total=valid=cursor=0;
+                waiting_at=0;
+                gate=(Gate){0};
+                opus_encoder_ctl(enc,OPUS_RESET_STATE);
+                opus_decoder_ctl(dec,OPUS_RESET_STATE);
+                decoded_since_reset=0;
+                if (render_begin()) {
+                    pc_log("TTS / OPEN FAIL");
+                    rc=-1;
+                } else {
+                    speaking=1;
+                    primed=0;
 #ifdef XZ_TEST
-                primed=1;
+                    primed=1;
 #endif
-                started=pc_now();
-                pc_log("TTS / DUAL AEC");
+                    started=pc_now();
+                    pc_log("TTS / DUAL AEC");
+                }
+            } else {
+                stop_audio();
+                gate=(Gate){0};
+                opus_decoder_ctl(dec,OPUS_RESET_STATE);
+                decoded_since_reset=0;
+                if (duplex_begin() || render_begin()) {
+                    pc_log("TTS / OPEN FAIL");
+                    rc=-1;
+                } else {
+                    speaking=1;
+                    /* The host test feeds one packet at a time and expects it to play.
+                     * On device, wait until a few frames are queued so UDP jitter
+                     * does not open a hole in the DMA. */
+                    primed=0;
+#ifdef XZ_TEST
+                    primed=1;
+#endif
+                    started=pc_now();
+                    pc_log("TTS / DUAL AEC");
+                }
             }
         } else if (!strcmp(state,"sentence_start") && speaking) {
             ui_text(field(j,"text"));
@@ -340,8 +437,15 @@ static int receive(Packet *p)
         }
     } else if (!strcmp(type,"goodbye")) {
 #ifndef XZ_TEST
-        if (xz_mqtt_up()) xz_mqtt_stop();
-        rc=-1;
+        /* The server ends an idle minute with goodbye. That closes this
+         * session only. It is not a Wi-Fi failure, and a goodbye for some
+         * other session must not tear down the one we are in. */
+        const char *bye=field(j,"session_id");
+        if (!bye[0] || !sid[0] || strcmp(bye,sid)) pc_log("MQTT / BYE SKIP");
+        else {
+            pc_log("MQTT / BYE");
+            if (xz_mqtt_up()) xz_mqtt_stop();
+        }
 #endif
     }
     cJSON_Delete(j);
@@ -730,12 +834,17 @@ static int command(Command *c)
     }
     if (!strcmp(c->op,"finish") && listening) return end_turn();
     if (!strcmp(c->op,"stop")) {
+        talk_pending = 0;
         conversation = false;
         hold_clear(0);
         stop_audio();
         return sid[0]?control("\"type\":\"abort\""):0;
     }
-    if (!strcmp(c->op,"talk") && !speaking && !listening && sid[0]) return listen_now();
+    if (!strcmp(c->op,"talk") && !speaking && !listening) {
+        if (!sid[0]) { talk_pending = 1; return 0; }
+        talk_pending = 0;
+        return listen_now();
+    }
     if (speaking || listening || waiting_at) { pc_log("BUSY"); return 0; }
     if (!strcmp(c->op,"check") || !strcmp(c->op,"mic"))
         return acoustic_test(!strcmp(c->op,"mic"));
@@ -840,6 +949,21 @@ static void worker(void *arg)
 #endif
         }
         if (atomic_exchange(&overflow,0)) goto fail;
+        /* Mic and speaker run before the TLS read. A full MQTT wait used to
+         * let the capture ring fill and then get reported as a mic fault.
+         * Fill the speaker before AEC, then once more after it. */
+        for (int i=0;i<4;i++) if (feed_speaker()) goto fail;
+        if (waiting_at && !speaking && !listening) {
+            unsigned level;
+            int16_t junk[N];
+            if (pc_now()-waiting_at>30000) {
+                pc_log("WAIT / TIMEOUT");
+                conversation=false;
+                stop_audio();
+            } else capture_tick(junk,&level);
+        }
+        if ((speaking || listening) && (pc_now()-started>90000 || tick())) goto fail;
+        if (feed_speaker()) goto fail;
         if (link!=RM_WIFI_UP && xz_mqtt_up()) xz_mqtt_stop();
         else if (xz_mqtt_up()) xz_mqtt_poll();
         while (connected && tail!=head) {
@@ -874,8 +998,8 @@ static void worker(void *arg)
             if (ui_follow) { if (begin_auto_listen()) goto fail; }
             else { conversation=false; stop_audio(); }
         }
-        if ((speaking || listening) && (pc_now()-started>90000 || tick())) goto fail;
         ui_state();
+        pc_ms(2);
         continue;
 fail:
         conversation=false;

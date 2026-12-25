@@ -45,6 +45,7 @@
 #undef listen
 #endif
 #include "aes_ctr.h"
+#include <stdio.h>
 #include <lwip/sockets.h>
 #include <lwip/inet.h>
 #include <lwip/netdb.h>
@@ -58,8 +59,8 @@ extern int _ssl_tcp_write(transport_bk_tls_t *ssl, const char *buffer, int len, 
 static const char *field(cJSON *o, const char *name);
 
 static transport_bk_tls_t *mq;
-static int mq_plain, mq_wanted, mq_keep = 240;
-static int udp_fd = -1, aes_on, saw_connack, saw_suback, connack_rc;
+static int mq_plain, mq_wanted, mq_keep = 240, mq_announced;
+static int udp_fd = -1, aes_on, saw_connack, saw_suback, connack_rc, udp_new_stream;
 static unsigned rx_n, last_rx, last_ping, remote_seq, local_seq, udp_ts;
 static uint8_t aes_rk[176];
 static uint8_t rx[4096], tx[1280], nonce_template[16];
@@ -205,7 +206,10 @@ static void udp_close(void)
     if (udp_fd >= 0) { lwip_close(udp_fd); udp_fd = -1; }
     if (aes_on) { memset(aes_rk, 0, sizeof aes_rk); aes_on = 0; }
     remote_seq = local_seq = udp_ts = 0;
+    udp_new_stream = 0;
 }
+
+static void xz_udp_new_stream(void) { udp_new_stream = 1; }
 
 static int xz_udp_open(cJSON *root)
 {
@@ -382,10 +386,17 @@ static int xz_udp_send(const char *opus, int n)
     udp_ts += 60;
     memcpy(counter, pkt, 16);
     xz_aes_ctr(aes_rk, (const uint8_t *)opus, pkt + 16, (unsigned)n, counter);
-    w = lwip_send(udp_fd, pkt, 16 + n, 0);
-    if (w == 16 + n) return n;
-    if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return n;
-    return -1;
+    for (int attempt = 0; attempt < 4; attempt++) {
+        w = lwip_send(udp_fd, pkt, 16 + n, 0);
+        if (w == 16 + n) return n;
+        if (w >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) break;
+        pc_ms(2);
+    }
+    /* A full socket used to count as sent. The server then heard nothing
+     * and this side sat on 等待小智回复 until the wait expired. One missed
+     * frame stays in the session; the log shows the drop. */
+    pc_log("UDP / DROP");
+    return n;
 }
 
 static int xz_mqtt_publish(const char *payload, int n)
@@ -425,7 +436,14 @@ static void udp_drain(void)
         plen = ntohs(plen);
         seq = ntohl(seq);
         if ((unsigned)n != 16u + plen || plen > 1280u) continue;
-        if (seq <= remote_seq) continue;
+        if (seq <= remote_seq) {
+            /* A new reply can start the counter over. A small sequence after
+             * a long one is that restart, not a replay of round one. */
+            if (!(udp_new_stream && seq < 16 && remote_seq > 16)) continue;
+            pc_log("UDP / RESET");
+            remote_seq = seq ? seq - 1 : 0;
+        }
+        udp_new_stream = 0;
         if (remote_seq && seq != remote_seq + 1) pc_log("UDP / GAP");
         memcpy(counter, buf, 16);
         xz_aes_ctr(aes_rk, buf + 16, plain, plen, counter);
@@ -451,15 +469,25 @@ static void xz_mqtt_poll(void)
     ready = lwip_select(maxfd + 1, &rfds, NULL, NULL, &tv);
     if (ready < 0) { xz_mqtt_stop(); return; }
     if (ready > 0 && FD_ISSET(mq->sockfd, &rfds)) {
-        int r = mqtt_recv_some(200);
+        int r = mqtt_recv_some(20);
         if (r < 0 || mqtt_take()) { xz_mqtt_stop(); return; }
     }
     if (udp_fd >= 0) udp_drain();
-    if (pc_now() - last_rx > (unsigned)mq_keep * 1000u) { xz_mqtt_stop(); return; }
-    if (pc_now() - last_rx > 60000u && pc_now() - last_ping > 60000u) {
-        uint8_t ping[2] = { 0xc0, 0x00 };
-        if (mqtt_send(ping, 2)) { xz_mqtt_stop(); return; }
-        last_ping = pc_now();
+    /* Ping at half the negotiated keepalive. The broker drops the session
+     * after about 1.5x with no packet, so stopping at 1x meant a 60s
+     * keepalive never sent a ping at all. */
+    {
+        unsigned now = pc_now();
+        unsigned silent = now - last_rx;
+        unsigned keep_ms = (unsigned)mq_keep * 1000u;
+        unsigned ping_at = keep_ms / 2u;
+        if (ping_at < 15000u) ping_at = 15000u;
+        if (silent > ping_at && now - last_ping > ping_at) {
+            uint8_t ping[2] = { 0xc0, 0x00 };
+            if (mqtt_send(ping, 2)) { xz_mqtt_stop(); return; }
+            last_ping = now;
+        }
+        if (silent > keep_ms + keep_ms / 2u) xz_mqtt_stop();
     }
 }
 #ifdef read
@@ -576,5 +604,11 @@ static int xz_mqtt_start(void)
     connected = 1;
     busy = 1;
     pc_log(plain ? "MQTT / PLAIN" : "MQTT / TLS");
+    if (!mq_announced) {
+        char line[24];
+        snprintf(line, sizeof line, "MQTT / KEEP %d", mq_keep);
+        pc_log(line);
+        mq_announced = 1;
+    }
     return 0;
 }
