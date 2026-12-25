@@ -10,7 +10,7 @@
 typedef int transport,beken_queue_t,OpusEncoder,OpusDecoder;
 static int live,muted,frames,decoded,voice,seq,order,packets;
 static unsigned energy, ui_follow;
-static int inject_drop, expect_zero;
+static int inject_drop, expect_zero, prefix_next, prefix_left;
 static int send_frame(const char *p,int n,int binary)
 {
     if (binary) {
@@ -32,7 +32,12 @@ static int opus_encode(int *e,int16_t *samples,int n,unsigned char *p,int cap)
 {
     assert(n==960);
     if (expect_zero) for (int i=0; i<n; ++i) assert(!samples[i]);
-    if (!seq) assert(samples[0]==frames-8);
+    if (prefix_left) {
+        for (unsigned i=0;i<3;i++) {
+            assert(samples[i*320]==prefix_next++);
+            prefix_left--;
+        }
+    }
     seq++;
     return 1;
 }
@@ -50,7 +55,9 @@ int render_hold(void) { return 0; }
 int capture_tick(int16_t *p,unsigned *l)
 { assert(live); *l=energy; p[0]=++frames; return voice; }
 int capture_local(void) { return voice; }
-static unsigned reference;
+static unsigned reference,overlap,repair;
+unsigned capture_onset(void) { return repair; }
+unsigned capture_overlap(void) { return overlap; }
 unsigned capture_reference_level(void) { return reference; }
 void uplink_start(void) {}
 void uplink_report(void) {}
@@ -288,6 +295,41 @@ int main(void)
         play(12); /* 240 ms inter-word gaps, even with residual echo. */
         assert(speaking && !listening && !order && !packets);
     }
+    /* Strong double-talk votes may still interrupt continuous output.
+     * Only confirmed frames count toward the short-command endpoint. */
+    reference=7400;
+    repair=2;
+    play(70);
+    overlap=2;
+    voice=0;
+    energy=0;
+    play(4);
+    assert(speaking && !order && !packets);
+    expect_zero=1;
+    play(1);
+    assert(listening && !speaking && muted && turn_stats.voiced==5 && !packets);
+    assert(valid==75);
+    repair=0;
+    prefix_next=frames-74;
+    overlap=reference=0;
+    ui_follow=1;
+    for (int i=0;i<60;i++) {
+        if (i==9) {
+            assert(packets==3 && valid==84 && !warmup);
+            expect_zero=0;
+            prefix_left=135;
+        }
+        int old=packets;
+        assert(!tick());
+        assert(packets-old<=1);
+    }
+    assert(!prefix_left && !valid && packets==48);
+    assert(!listening && waiting_at && order==3);
+    offline();
+    ui_follow=order=packets=seq=muted=0;
+    text_msg("{\"type\":\"hello\",\"session_id\":\"s1\"}");
+    text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
+    puts("PASS overlap during loud reply, clean pre-roll and short interruption endpoint");
     ui_volume=12;
     gate=(Gate){0};
     voice=1; energy=900; play(8);
@@ -296,7 +338,7 @@ int main(void)
     voice=0; play(1);
     assert(speaking && !order);
     voice=1; play(4);
-    assert(listening && !speaking && live && muted && order==2 && packets==3);
+    assert(listening && !speaking && live && muted && order==2 && !packets && valid==26);
     assert(!*test_caption);
     int last=decoded;
     Packet stale={.type=2,.len=1};

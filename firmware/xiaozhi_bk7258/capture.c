@@ -15,6 +15,7 @@
 #include "near_input.h"
 #include "playback_gain.h"
 #include "reply_lift.h"
+#include "double_talk.h"
 #include "audio_meter.h"
 static NearInput uplink;
 static unsigned worst_gap;
@@ -143,13 +144,23 @@ typedef struct {
     uint64_t dry, wet;
     unsigned samples, peak;
 } ReplyOutput;
+static DoubleTalk talk;
+static DoubleTalkWork talk_work;
+static int16_t recent_pwm[2*BLOCK+DT_LAG];
+static bool tracking;
+static unsigned worst_us, onset;
+_Static_assert((int)N==(int)BLOCK,"One detector block per capture tick");
 static ReplyOutput reply;
 static int16_t rendered[N];
 
 int render_begin(void)
 {
     reply=(ReplyOutput){0};
-    return pc_spk_open();
+    int rc=pc_spk_open();
+    tracking=rc==0;
+    talk=(DoubleTalk){0};
+    worst_us=0;
+    return rc;
 }
 
 void render_end(void)
@@ -162,6 +173,18 @@ void render_end(void)
                  root_u64(reply.wet/reply.samples),reply.peak,volume);
         pc_log(line);
     }
+    if (tracking && talk.frames) {
+        char line[80];
+        snprintf(line,sizeof line,"DT BAND %u",talk.band_votes);
+        pc_log(line);
+        snprintf(line,sizeof line,"DT END %u %u %u %u",talk.frames,talk.learned,
+                 talk.candidates,worst_us);
+        pc_log(line);
+    }
+    tracking=false;
+    talk=(DoubleTalk){0};
+    pc_mic_clear(&talk_work,sizeof talk_work);
+    pc_mic_clear(recent_pwm,sizeof recent_pwm);
     reply=(ReplyOutput){0};
     pc_mic_clear(rendered,sizeof rendered);
 }
@@ -194,7 +217,20 @@ static int capture_block(int16_t *dst, unsigned *level, int near_end)
     unsigned now = pc_now();
     if (near_end && uplink.frames && now-last_frame>worst_gap) worst_gap=now-last_frame;
     last_frame = now - last_frame >= 40 ? now - 20 : last_frame + 20;
-    pc_spk_reference(ref, N);
+    /* The ADC ring and PWM timer run independently. Account for queued
+     * stereo pairs before searching the acoustic lag. Never learn stale
+     * audio after a DMA pause. Bluetooth and ordinary listening bypass it. */
+    unsigned queued=pc_mic_pending_pairs();
+    onset=0;
+    talk.support=0;
+    if (tracking && !near_end && queued<=BLOCK) {
+        uint64_t start=pc_microseconds();
+        pc_spk_reference(recent_pwm,DT_LAG+BLOCK+queued);
+        memcpy(ref,recent_pwm+DT_LAG,sizeof ref);
+        dt_frame(&talk,&talk_work,mic,recent_pwm);
+        unsigned us=(unsigned)(pc_microseconds()-start);
+        if (us>worst_us) worst_us=us;
+    } else pc_spk_reference(ref,N);
     for (unsigned ch = 0; ch < 2; ++ch) {
         uint64_t power = 0;
         for (unsigned i = 0; i < N; ++i) {
@@ -225,14 +261,29 @@ static int capture_block(int16_t *dst, unsigned *level, int near_end)
     memset(ref,0,sizeof ref);
     memcpy(dst,clean,sizeof clean);
     clean_level=avg_abs(clean,N);
+    if (tracking && queued<=BLOCK && (talk.support || talk.frames%10==0)) {
+        char line[112];
+        snprintf(line,sizeof line,"DT FRAME %u %u %u %u %u %u %u %u %u %u %u %u",
+                 talk.frames,talk.far,talk.rms[0],talk.rms[1],talk.echo[0],talk.echo[1],
+                 talk.pair,talk.expected[0],talk.expected[1],clean_level,talk.lag,talk.support);
+        pc_log(line);
+    }
     if (speaker_energy < 80) noise = voice_floor(&speech_level, clean_level);
     *level = normalize_speech(&speech_level, dst, N, clean_level);
+    /* Never feed the reconstructed onset back into the gate. */
+    if (tracking && queued<=BLOCK && (talk.spatial || dt_near(&talk))) {
+        onset=1;
+        if (dt_recover(&talk,&talk_work,dst,clean_level) ||
+            (talk.spatial && dt_restore_bands(&talk_work.bands,dst,clean_level))) onset=2;
+    }
     return clean_level > noise*2 + 24 && *level > 160;
 }
 int capture_tick(int16_t *dst, unsigned *level) { return capture_block(dst,level,0); }
 int uplink_tick(int16_t *dst, unsigned *level) { return capture_block(dst,level,1); }
 
 unsigned capture_reference_level(void) { return speaker_energy; }
+unsigned capture_onset(void) { return onset; }
+unsigned capture_overlap(void) { return tracking?talk.support:0; }
 int capture_local(void)
 {
     if (clean_level < 95) return 0;

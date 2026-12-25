@@ -43,6 +43,9 @@ run(args.cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
     '-I'+str(root/'out/picocalc/ap'), root/'test_playback.c', root/'bt_output.c',
     '-o', work/'playback.exe')
 run(work/'playback.exe')
+run(args.cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+    '-I'+str(root/'out/picocalc/ap'), root/'test_double_talk.c', '-o', work/'double_talk.exe')
+run(work/'double_talk.exe')
 
 run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', root/'test_network.c', '-o', work/'network.exe')
 run(work/'network.exe')

@@ -30,7 +30,7 @@ extern void bk_webclient_set_timeout(int timeout_sec);
 enum { RX_ENTER_SPEAKER = 1 };
 #endif
 
-enum { MTU=1536, Q=96, PRE=9, HOLD_N=8, HOLD_CAP=1280 };
+enum { MTU=1536, Q=96, LOOKBACK=75, GUARD=9, PRE=LOOKBACK+GUARD+1, HOLD_N=8, HOLD_CAP=1280 };
 typedef struct { unsigned len,type; uint32_t seq; char data[MTU+1]; } Packet;
 typedef struct { char op[12],param[160],key[64]; } Command;
 static Packet *queue;
@@ -41,7 +41,16 @@ static transport ws;
 static OpusEncoder *enc;
 static OpusDecoder *dec;
 static char sid[96];
-static int16_t history[PRE][N],pcm[6*N],up[3*N];
+/* Up to 1.5 s of mono pre-roll, plus 180 ms to let listen-start reach
+ * the service before the first speech packet. Never block the ADC. */
+static uint8_t onset[PRE];
+static unsigned warmup;
+#ifdef XZ_TEST
+static int16_t history[PRE][N];
+#else
+static int16_t (*history)[N];
+#endif
+static int16_t pcm[6*N],up[3*N];
 static struct { unsigned len; uint32_t seq; uint8_t data[HOLD_CAP]; } holdq[HOLD_N];
 static unsigned cursor,valid,used,pos,total,threshold=180,started,silence;
 static unsigned hold_h,hold_t,play_seq,drain_at;
@@ -100,7 +109,7 @@ static void turn_begin(const char *phase)
     memset(&turn_stats, 0, sizeof turn_stats);
     turn_stats.turn = next;
     turn_stats.begin_ms = pc_now();
-    endpoint_left = 0;
+    endpoint_left = warmup = 0;
     uplink_start();
     stt_at=0;
     played_packets=0;
@@ -186,12 +195,12 @@ static void stop_audio(void)
     duplex_end();
 #ifndef XZ_TEST
     ui_left = ui_right = 0;
-    pc_mic_clear(history, sizeof history);
+    pc_mic_clear(history, PRE*sizeof *history);
     pc_mic_clear(up, sizeof up);
 #endif
     speaking=listening=heard=draining=primed=0;
     drain_at=0;
-    pos=total=valid=used=cursor=0;
+    pos=total=valid=used=cursor=warmup=0;
 }
 #ifndef XZ_TEST
 /* The MQTT control connection outlives each audio channel. Only a user
@@ -243,6 +252,7 @@ static int listen_now(void)
     waiting_at=0;
     ui_text("");
     heard=cut;
+    if (!cut) valid=cursor=0;
     started=pc_now();
     silence=used=0;
     opus_encoder_ctl(enc,OPUS_RESET_STATE);
@@ -281,9 +291,46 @@ static int encode(const int16_t *frame)
 #endif
     return -1;
 }
+/* A short energy peak alone can be speaker leakage. Preserve the
+ * previous 600 ms of echo-cancelled context, looking back farther for a
+ * pair of credible onsets. Include a 160 ms lead for weak consonants. */
+static void select_prefix(void)
+{
+    unsigned keep=valid<30?valid:30;
+    unsigned hits=0;
+    for (unsigned i=valid;i>0;i--) {
+        hits=((hits<<1)|(onset[(cursor+PRE-i)%PRE]!=0))&31u;
+        if (__builtin_popcount(hits)>=2) {
+            unsigned lead=i+12<valid?i+12:valid;
+            if (lead>keep) keep=lead;
+            break;
+        }
+    }
+    unsigned repaired=0;
+    valid=keep;
+    warmup=GUARD;
+    for (unsigned i=valid;i;i--) repaired+=onset[(cursor+PRE-i)%PRE]==2;
+    char line[52];
+    snprintf(line,sizeof line,"DT HEAD %u %u",valid,repaired);
+    pc_log(line);
+}
+
+/* Drain at most one 60 ms packet per live ADC tick. Encoding the whole
+ * prefix in a burst would overflow the two-block microphone reader. */
+static int send_queued(void)
+{
+    do {
+        if (encode(history[(cursor+PRE-valid)%PRE])) return -1;
+        --valid;
+    } while (valid && used);
+    return 0;
+}
+
 static int end_turn(int button)
 {
     static const int16_t zeros[N];
+    warmup=0;
+    while (valid) if (send_queued()) return -1;
     while (used) if (encode(zeros)) return -1;
     /* Leave the mic open. Closing it here and opening it again for the
      * reply is what froze the screen on 等待小智回复. */
@@ -343,22 +390,34 @@ static int tick(void)
     ui_right = mic_level(1);
 #endif
     ui_level=level;
+    if (speaking) onset[cursor]=(uint8_t)capture_onset();
     cursor=(cursor+1)%PRE;
-    if (valid<PRE) valid++;
+    if (valid<LOOKBACK || listening) valid++;
     if (speaking) {
         /* Prefill ticks keep the mic ring moving, but they must not age the
          * barge gate: that grace belongs to the start of real audio.
          * Playback is fed from the main loop, not from this mic tick. */
         if (primed && interrupt_reply(&gate,speech && capture_local(),level,threshold,
-                                      ui_volume,capture_reference_level())) {
+                                      ui_volume,capture_reference_level(),capture_overlap())) {
+            unsigned overlap=gate.confirmed;
             if (listen_now()) return -1;
-            for (unsigned i=valid;i;i--) if (encode(history[(cursor+PRE-i)%PRE])) return -1;
+            /* Count only confirmed pre-roll votes. A short "stop" may
+             * finish before the first post-cut ADC frame arrives. */
+            if (overlap) {
+                turn_stats.voiced=overlap;
+                pc_log("DT CUT");
+            }
+            select_prefix();
         }
     } else if (listening) {
         turn_stats.captured++;
         if (speech && level >= threshold) turn_stats.voiced++;
         if (level > turn_stats.peak) turn_stats.peak = level;
-        if (encode(frame)) return -1;
+        if (warmup) {
+            static const int16_t zero[N];
+            if (encode(zero)) return -1;
+            --warmup;
+        } else if (send_queued()) return -1;
         if (turn_stats.captured == 50 || turn_stats.captured % 250 == 0)
             turn_report("LIVE");
         if (speech && level>=threshold) { heard=1; silence=0; }
@@ -1146,10 +1205,11 @@ static void worker(void *arg)
         "\"features\":{\"aec\":false},"
         "\"audio_params\":{\"format\":\"opus\",\"sample_rate\":16000,\"channels\":1,\"frame_duration\":60}}";
     pc_ms(350);
+    history=psram_malloc(PRE*sizeof *history);
     queue=psram_malloc(Q*sizeof(Packet));
     enc=psram_malloc(opus_encoder_get_size(1));
     dec=psram_malloc(opus_decoder_get_size(1));
-    if (!queue || !enc || !dec || output(RM_AMP,false) || duplex_init() ||
+    if (!history || !queue || !enc || !dec || output(RM_AMP,false) || duplex_init() ||
         opus_encoder_init(enc,16000,1,OPUS_APPLICATION_VOIP) || opus_decoder_init(dec,16000,1) ||
         rtos_init_queue(&commands,"xz",sizeof(Command),5) || cli_register_command(&cmd)) {
         pc_log("INIT FAILED"); return;
@@ -1171,7 +1231,7 @@ static void worker(void *arg)
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 13");
+    pc_log("XZ / TURN 16");
     voice_health();
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();

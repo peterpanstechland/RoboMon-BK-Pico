@@ -15,6 +15,8 @@ static uint32_t rx[BLOCK * 12 + 2] __attribute__((aligned(64)));
 static int16_t pair[2 * BLOCK] __attribute__((aligned(4)));
 static dma_id_t id = DMA_ID_MAX;
 static RingBufferContext input;
+static unsigned pending_pairs;
+unsigned pc_mic_pending_pairs(void) { return pending_pairs; }
 
 void pc_mic_clear(void *ptr, size_t bytes)
 {
@@ -154,6 +156,8 @@ int pc_mic_poll(int16_t *lr, size_t count)
         if (fill < sizeof pair)
             return paused ? PC_IO : 0;
         if (fill <= sizeof pair * 2 || dropped == 7) {
+            /* Stereo samples newer than the block handed to the caller. */
+            pending_pairs=(fill-sizeof pair)/sizeof(uint32_t);
             if (ring_buffer_read(&input, (uint8_t *)lr, sizeof pair) != sizeof pair)
                 return PC_IO;
             return 1;

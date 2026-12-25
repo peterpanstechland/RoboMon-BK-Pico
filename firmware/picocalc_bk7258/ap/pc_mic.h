@@ -20,4 +20,6 @@ void pc_mic_clear(void *ptr, size_t bytes);
  * 1 = block, 0 = not ready, negative = hardware fault. */
 int pc_mic_open(void);
 int pc_mic_poll(int16_t *lr, size_t count);
+/* DMA backlog at the last successful poll, in stereo sample pairs. */
+unsigned pc_mic_pending_pairs(void);
 void pc_mic_close(void);
