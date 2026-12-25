@@ -148,7 +148,7 @@ static DoubleTalk talk;
 static DoubleTalkWork talk_work;
 static int16_t recent_pwm[2*BLOCK+DT_LAG];
 static bool tracking;
-static unsigned worst_us, onset;
+static unsigned worst_us, onset, fresh;
 _Static_assert((int)N==(int)BLOCK,"One detector block per capture tick");
 static ReplyOutput reply;
 static int16_t rendered[N];
@@ -175,6 +175,8 @@ void render_end(void)
     }
     if (tracking && talk.frames) {
         char line[80];
+        snprintf(line,sizeof line,"DT PROBE %u %u",talk.probes,talk.foreground);
+        pc_log(line);
         snprintf(line,sizeof line,"DT BAND %u",talk.band_votes);
         pc_log(line);
         snprintf(line,sizeof line,"DT END %u %u %u %u",talk.frames,talk.learned,
@@ -223,11 +225,19 @@ static int capture_block(int16_t *dst, unsigned *level, int near_end)
     unsigned queued=pc_mic_pending_pairs();
     onset=0;
     talk.support=0;
-    if (tracking && !near_end && queued<=BLOCK) {
+    fresh=tracking && !near_end && queued<=BLOCK;
+    if (fresh) {
         uint64_t start=pc_microseconds();
         pc_spk_reference(recent_pwm,DT_LAG+BLOCK+queued);
         memcpy(ref,recent_pwm+DT_LAG,sizeof ref);
         dt_frame(&talk,&talk_work,mic,recent_pwm);
+        if (dt_foreground(&talk)) {
+            talk.foreground++;
+            if (!talk.support) {
+                talk.support=1;
+                talk.candidates++;
+            }
+        }
         unsigned us=(unsigned)(pc_microseconds()-start);
         if (us>worst_us) worst_us=us;
     } else pc_spk_reference(ref,N);
@@ -271,7 +281,12 @@ static int capture_block(int16_t *dst, unsigned *level, int near_end)
     if (speaker_energy < 80) noise = voice_floor(&speech_level, clean_level);
     *level = normalize_speech(&speech_level, dst, N, clean_level);
     /* Never feed the reconstructed onset back into the gate. */
-    if (tracking && queued<=BLOCK && (talk.spatial || dt_near(&talk))) {
+    if (fresh && dt_foreground(&talk)) {
+        /* Once playback has fallen and the two capsules still agree, use
+         * aligned foreground PCM even when the AEC outputs a loud tail. */
+        onset=1;
+        if (dt_recover(&talk,&talk_work,dst,0)) onset=2;
+    } else if (fresh && (talk.spatial || dt_near(&talk))) {
         onset=1;
         if (dt_recover(&talk,&talk_work,dst,clean_level) ||
             (talk.spatial && dt_restore_bands(&talk_work.bands,dst,clean_level))) onset=2;
@@ -282,6 +297,10 @@ int capture_tick(int16_t *dst, unsigned *level) { return capture_block(dst,level
 int uplink_tick(int16_t *dst, unsigned *level) { return capture_block(dst,level,1); }
 
 unsigned capture_reference_level(void) { return speaker_energy; }
+void capture_probe(void)
+{
+    if (fresh && dt_probe(&talk)) pc_spk_duck();
+}
 unsigned capture_onset(void) { return onset; }
 unsigned capture_overlap(void) { return tracking?talk.support:0; }
 int capture_local(void)

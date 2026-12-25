@@ -29,6 +29,8 @@ static _Atomic unsigned played[REF_RING], clocked;
 static _Atomic unsigned discard, parking;
 static PcStreamTail quiet_tail;
 static unsigned last_duty;
+static _Atomic unsigned duck_requested;
+static unsigned duck_remaining;
 
 static void stream_irq(void)
 {
@@ -41,14 +43,23 @@ static void stream_irq(void)
         i = w;
     }
     unsigned duty = SPK_CENTER;
+    if (atomic_load_explicit(&duck_requested,memory_order_acquire)) {
+        atomic_store_explicit(&duck_requested,0,memory_order_release);
+        duck_remaining=PC_DUCK_TOTAL;
+    }
+    if (cut || atomic_load_explicit(&parking,memory_order_relaxed))
+        duck_remaining=0;
     if (i != w) {
         quiet_tail.idle = 0;
         duty = fifo[i & MASK];
+        if (duck_remaining && i>=SPK_RAMP)
+            duty=pc_duck_duty(duty,duck_remaining);
         atomic_store_explicit(&consumed, i + 1, memory_order_release);
     } else {
         duty = pc_idle_duty(&quiet_tail, last_duty, cut,
                             atomic_load_explicit(&parking, memory_order_acquire));
     }
+    if (duck_remaining) --duck_remaining;
     last_duty = duty;
     pwm_ll_set_ccr4_value(UNIT, duty);
     unsigned p = atomic_load_explicit(&clocked, memory_order_relaxed);
@@ -280,6 +291,7 @@ int pc_spk_open(void)
         played[i] = SPK_CENTER;
     last_duty = SPK_CENTER;
     quiet_tail = (PcStreamTail){0};
+    duck_requested=duck_remaining=0;
     clocked = consumed = discard = parking = 0;
     pushed = SPK_RAMP;
     streaming = true;
@@ -315,6 +327,12 @@ void pc_spk_reference(int16_t *dst, unsigned n)
         unsigned duty = played[(end - n + i) & REF_MASK];
         dst[i] = streaming ? (SPK_CENTER - (int)duty) * 32768 / SPK_CENTER : 0;
     }
+}
+
+void pc_spk_duck(void)
+{
+    if (streaming && clocked>=SPK_RAMP && !discard && !parking)
+        atomic_store_explicit(&duck_requested,1,memory_order_release);
 }
 
 void pc_spk_cut(void)

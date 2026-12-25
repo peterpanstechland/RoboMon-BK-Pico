@@ -44,7 +44,7 @@ static char sid[96];
 /* Up to 1.5 s of mono pre-roll, plus 180 ms to let listen-start reach
  * the service before the first speech packet. Never block the ADC. */
 static uint8_t onset[PRE];
-static unsigned warmup;
+static unsigned warmup, paced;
 #ifdef XZ_TEST
 static int16_t history[PRE][N];
 #else
@@ -109,7 +109,7 @@ static void turn_begin(const char *phase)
     memset(&turn_stats, 0, sizeof turn_stats);
     turn_stats.turn = next;
     turn_stats.begin_ms = pc_now();
-    endpoint_left = warmup = 0;
+    endpoint_left = warmup = paced = 0;
     uplink_start();
     stt_at=0;
     played_packets=0;
@@ -200,7 +200,7 @@ static void stop_audio(void)
 #endif
     speaking=listening=heard=draining=primed=0;
     drain_at=0;
-    pos=total=valid=used=cursor=warmup=0;
+    pos=total=valid=used=cursor=warmup=paced=0;
 }
 #ifndef XZ_TEST
 /* The MQTT control connection outlives each audio channel. Only a user
@@ -309,8 +309,25 @@ static void select_prefix(void)
     unsigned repaired=0;
     valid=keep;
     warmup=GUARD;
-    for (unsigned i=valid;i;i--) repaired+=onset[(cursor+PRE-i)%PRE]==2;
+    /* Send the first 180 ms at normal Opus cadence. A 3x burst right
+     * after abort puts the entire first word into a very short interval. */
+    paced=9;
+    unsigned strong=0,weak=0,near=0;
+    for (unsigned i=valid;i;i--) {
+        unsigned j=(cursor+PRE-i)%PRE;
+        repaired+=onset[j]==2;
+        near+=onset[j]!=0;
+        unsigned sum=0;
+        for (unsigned k=0;k<N;k++) {
+            int sample=history[j][k];
+            sum+=(unsigned)(sample<0?-sample:sample);
+        }
+        if (sum>=180*N) strong++;
+        else if (sum>=32*N) weak++;
+    }
     char line[52];
+    snprintf(line,sizeof line,"DT PCM %u %u %u",near,strong,weak);
+    pc_log(line);
     snprintf(line,sizeof line,"DT HEAD %u %u",valid,repaired);
     pc_log(line);
 }
@@ -329,7 +346,7 @@ static int send_queued(void)
 static int end_turn(int button)
 {
     static const int16_t zeros[N];
-    warmup=0;
+    warmup=paced=0;
     while (valid) if (send_queued()) return -1;
     while (used) if (encode(zeros)) return -1;
     /* Leave the mic open. Closing it here and opening it again for the
@@ -408,6 +425,8 @@ static int tick(void)
                 pc_log("DT CUT");
             }
             select_prefix();
+        } else if (primed && ui_volume>12 && barge_get()<=1) {
+            capture_probe();
         }
     } else if (listening) {
         turn_stats.captured++;
@@ -417,6 +436,12 @@ static int tick(void)
             static const int16_t zero[N];
             if (encode(zero)) return -1;
             --warmup;
+        } else if (paced) {
+            /* Consume one sample block for every block acquired. This
+             * holds the FIFO at <= LOOKBACK+GUARD even at full length. */
+            if (encode(history[(cursor+PRE-valid)%PRE])) return -1;
+            valid--;
+            paced--;
         } else if (send_queued()) return -1;
         if (turn_stats.captured == 50 || turn_stats.captured % 250 == 0)
             turn_report("LIVE");
@@ -1231,7 +1256,7 @@ static void worker(void *arg)
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 16");
+    pc_log("XZ / TURN 17");
     voice_health();
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();

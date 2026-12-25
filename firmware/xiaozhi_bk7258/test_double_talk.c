@@ -153,8 +153,41 @@ static void quieter_source_test(void)
     assert(0);
 }
 
+static void probe_test(void)
+{
+    DoubleTalk d={.frames=22,.learned=18,.far=12500,.pair=230,
+                  .rms={830,870},.expected={1700,2400},.echo={76,80}};
+    assert(!dt_probe(&d));
+    ++d.frames;
+    assert(dt_probe(&d));
+    unsigned start=d.frames;
+    assert(!dt_foreground(&d));
+    d.frames+=3;
+    assert(!dt_foreground(&d)); /* Output did not fall. */
+    d.far=850;
+    assert(dt_foreground(&d));
+    d.rms[1]=20;
+    assert(!dt_foreground(&d));
+    d.rms[1]=870;
+    d.echo[0]=235;
+    assert(!dt_foreground(&d)); /* Still tracks playback. */
+    d.echo[0]=68;
+    d.frames=start+11;
+    assert(!dt_foreground(&d));
+    d.far=12500;
+    while (d.frames<start+50) {
+        assert(!dt_probe(&d));
+        d.frames++;
+    }
+    assert(!dt_probe(&d));
+    d.frames++;
+    assert(dt_probe(&d) && d.probes==2);
+    puts("PASS brief attenuation, human confirmation, echo veto and cooldown");
+}
+
 int main(void)
 {
+    probe_test();
     quieter_source_test();
     restore_test();
     for (unsigned lag=0;lag<=116;lag+=29)

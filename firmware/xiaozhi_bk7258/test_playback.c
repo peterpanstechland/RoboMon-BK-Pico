@@ -141,6 +141,19 @@ static void projection_test(void)
 int main(void)
 {
     projection_test();
+    for (unsigned d=SPK_MIN;d<=SPK_PERIOD-SPK_MIN;d++) {
+        unsigned prev=d;
+        for (unsigned r=PC_DUCK_TOTAL;r>0;r--) {
+            unsigned cur=pc_duck_duty(d,r);
+            assert(cur<=prev+3 && prev<=cur+3);
+            if (d>SPK_CENTER) assert(cur<=d && cur>=SPK_CENTER);
+            else assert(cur>=d && cur<=SPK_CENTER);
+            if (r==PC_DUCK_OUT) assert(cur+21>=SPK_CENTER && cur<=SPK_CENTER+21);
+            prev=cur;
+        }
+        assert(pc_duck_duty(d,0)==d && pc_duck_duty(d,PC_DUCK_TOTAL)==d);
+    }
+    puts("PASS temporary duck ramp, polarity, zero bias and automatic release");
     for (int x=-32768;x<=32767;x++) {
         assert(play_shape((int16_t)x,256)==x);
         assert(pc_live_compare((int16_t)x,0)==SPK_CENTER);

@@ -42,6 +42,22 @@ static inline uint16_t pc_live_compare(int16_t sample, unsigned volume)
  * scheduling jitter. On a cut, or after 2 ms without new samples, ease back
  * to zero PCM in 4 ms. The shutdown bias ramp has its own final parking duty. */
 typedef struct { unsigned idle, origin; } PcStreamTail;
+/* Optional foreground probe. The IRQ scales PCM about the zero-bias
+ * duty, including samples already queued. Only the IRQ owns remaining.
+ * A stopped worker cannot leave the output attenuated. */
+enum { PC_DUCK_IN=128, PC_DUCK_HOLD=3200, PC_DUCK_OUT=768,
+       PC_DUCK_TOTAL=PC_DUCK_IN+PC_DUCK_HOLD+PC_DUCK_OUT };
+static inline unsigned pc_duck_duty(unsigned duty,unsigned remaining)
+{
+    if (!remaining || remaining>PC_DUCK_TOTAL) return duty;
+    unsigned depth=240;
+    if (remaining>PC_DUCK_TOTAL-PC_DUCK_IN)
+        depth=(PC_DUCK_TOTAL-remaining)*240u/PC_DUCK_IN;
+    else if (remaining<PC_DUCK_OUT)
+        depth=remaining*240u/PC_DUCK_OUT;
+    return (duty*(256u-depth)+SPK_CENTER*depth+128u)>>8;
+}
+
 enum { SPK_GAP=32, SPK_FADE=64 };
 static inline unsigned pc_idle_duty(PcStreamTail *tail, unsigned last,
                                     unsigned cut, unsigned parking)

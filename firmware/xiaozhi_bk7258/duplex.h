@@ -21,6 +21,7 @@ unsigned capture_reference_level(void);
 unsigned capture_overlap(void);
 /* 0 unknown, 1 coherent near sound, 2 suppressed onset restored. */
 unsigned capture_onset(void);
+void capture_probe(void);
 /* Last frame captured by capture_tick: mono mix of the two mics, before AEC. */
 const int16_t *capture_mono(void);
 int render_tick(const int16_t *src);

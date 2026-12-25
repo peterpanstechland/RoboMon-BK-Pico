@@ -16,5 +16,7 @@ int pc_spk_open(void);
 unsigned pc_spk_pending(void);
 int pc_spk_push(const int16_t *src, unsigned n, unsigned volume);
 void pc_spk_reference(int16_t *dst, unsigned n);
+/* One short, automatically released attenuation for a possible interruption. */
+void pc_spk_duck(void);
 void pc_spk_cut(void);
 void pc_spk_close(void);

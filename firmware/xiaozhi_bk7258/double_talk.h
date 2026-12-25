@@ -119,6 +119,7 @@ typedef struct {
     unsigned rms[2], expected[2], echo[2], pair, far, lag;
     unsigned frames, candidates, support, spatial, band_votes, path_lag;
     int spacing, polarity;
+    unsigned hints, probe_at, before, probes, foreground;
 } DoubleTalk;
 typedef struct {
     int16_t a[BLOCK],b[BLOCK],speaker[BLOCK+DT_LAG];
@@ -195,6 +196,36 @@ static inline void dt_correlate(DoubleTalk *s,const DoubleTalkWork *w)
     }
 }
 
+/* If an extra source is plausible, reduce the actual speaker level briefly.
+ * This never opens the uplink. A sustained, balanced mic signal despite a
+ * large drop in the played reference can then contribute ordinary votes. */
+static inline int dt_probe(DoubleTalk *s)
+{
+    if (s->probe_at && s->frames-s->probe_at<50) return 0;
+    unsigned a=s->rms[0],b=s->rms[1];
+    unsigned corr=s->echo[0]>s->echo[1]?s->echo[0]:s->echo[1];
+    int common=s->pair>=200 && corr<126 && (3*a>=s->expected[0] || 3*b>=s->expected[1]);
+    int credible=(s->support && s->pair>=174) || (s->spatial && s->pair>=116) || common;
+    int hit=s->learned>=8 && s->far>=1100 && a>=75 && b>=75 &&
+            a<=2*b && b<=2*a && credible;
+    s->hints=((s->hints<<1)|hit)&7u;
+    if (!hit || __builtin_popcount(s->hints)<2) return 0;
+    s->hints=0;
+    s->probe_at=s->frames;
+    s->before=s->far;
+    s->probes++;
+    return 1;
+}
+
+static inline int dt_foreground(const DoubleTalk *s)
+{
+    unsigned age=s->frames-s->probe_at;
+    if (!s->probe_at || age<3 || age>10 || 3*s->far>s->before) return 0;
+    unsigned a=s->rms[0],b=s->rms[1];
+    return a>=70 && b>=70 && 3*a<=5*b && 3*b<=5*a && s->pair>=206 &&
+           (s->far<90 || (s->echo[0]<132 && s->echo[1]<132));
+}
+
 /* Return 0 (no evidence), 1 (probable) or 2 (strong). A missing mic,
  * stale DMA block or a single noisy channel may never establish overlap.
  * Learn two separate acoustic paths from the opening of each reply. */
@@ -257,7 +288,7 @@ static inline unsigned dt_frame(DoubleTalk *s,DoubleTalkWork *w,
     if (s->support) s->candidates++;
     /* Update only from reference-bearing audio. Freeze on near speech.
      * The envelope covers both the direct path and short reflected tails. */
-    if (s->far>=480 && !s->support &&
+    if (s->far>=480 && (!s->probe_at || s->frames-s->probe_at>13) && !s->support &&
         (s->learned<8 || corr>=92 || !rise || !both)) {
         for (unsigned ch=0;ch<2;ch++) {
             unsigned ratio=s->rms[ch]*4096u/s->envelope;

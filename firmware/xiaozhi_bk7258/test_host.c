@@ -56,6 +56,8 @@ int capture_tick(int16_t *p,unsigned *l)
 { assert(live); *l=energy; p[0]=++frames; return voice; }
 int capture_local(void) { return voice; }
 static unsigned reference,overlap,repair;
+static unsigned probe_calls;
+void capture_probe(void) { ++probe_calls; }
 unsigned capture_onset(void) { return repair; }
 unsigned capture_overlap(void) { return overlap; }
 unsigned capture_reference_level(void) { return reference; }
@@ -308,7 +310,7 @@ int main(void)
     expect_zero=1;
     play(1);
     assert(listening && !speaking && muted && turn_stats.voiced==5 && !packets);
-    assert(valid==75);
+    assert(valid==75 && probe_calls);
     repair=0;
     prefix_next=frames-74;
     overlap=reference=0;
@@ -319,9 +321,11 @@ int main(void)
             expect_zero=0;
             prefix_left=135;
         }
+        if (i==18) assert(packets==6 && valid==84 && !paced);
         int old=packets;
         assert(!tick());
         assert(packets-old<=1);
+        assert(valid<PRE);
     }
     assert(!prefix_left && !valid && packets==48);
     assert(!listening && waiting_at && order==3);
@@ -330,6 +334,7 @@ int main(void)
     text_msg("{\"type\":\"hello\",\"session_id\":\"s1\"}");
     text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
     puts("PASS overlap during loud reply, clean pre-roll and short interruption endpoint");
+    probe_calls=0;
     ui_volume=12;
     gate=(Gate){0};
     voice=1; energy=900; play(8);
@@ -339,7 +344,7 @@ int main(void)
     assert(speaking && !order);
     voice=1; play(4);
     assert(listening && !speaking && live && muted && order==2 && !packets && valid==26);
-    assert(!*test_caption);
+    assert(!*test_caption && !probe_calls);
     int last=decoded;
     Packet stale={.type=2,.len=1};
     assert(!receive(&stale) && last==decoded);
