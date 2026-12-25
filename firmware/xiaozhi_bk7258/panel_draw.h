@@ -113,6 +113,7 @@ static void left_text(int x,int y,int sz,uint16_t color,const char *s)
     caption(x+w/2,y,sz,color,s,s+strlen(s));
 }
 static Menu menu;
+static unsigned panel_retry;
 static Preferences panel_prefs;
 static unsigned panel_ch,panel_l,panel_r,panel_flash;
 static const NetworkView *panel_net;
@@ -246,13 +247,15 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
         if (m==UI_PLAY) snprintf(line,sizeof line,"CH%u   RMS %u / %u",panel_ch,panel_l,panel_r);
         else if (m==UI_TONE) snprintf(line,sizeof line,"%s",panel_ch==1?"左声道":"右声道");
         else snprintf(line,sizeof line,"MIC 1  %u    MIC 2  %u",panel_l,panel_r);
+        if (m == UI_LISTEN && panel_retry) {
+            phrase(160,222,16,ORANGE,"没收到识别结果，请再说一次");
+            phrase(160,244,16,GRAY,"Esc 结束对话");
 #ifdef XZ_BT
-        if (m == UI_LISTEN) {
+        } else if (m == UI_LISTEN) {
             phrase(160,222,16,EDGE,line);
             phrase(160,244,16,GRAY,"可以说“进入蓝牙音箱”");
-        } else
 #endif
-            phrase(160,231,16,EDGE,line);
+        } else phrase(160,231,16,EDGE,line);
     } else if (v->caption && v->caption[0]) subtitles(v->caption,v->page);
     else if (m==UI_SPEAK && panel_prefs.barge==3) phrase(160,231,16,GRAY,"按 Esc 停止播报");
 #ifdef XZ_BT

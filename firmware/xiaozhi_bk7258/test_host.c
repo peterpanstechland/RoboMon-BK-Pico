@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "duplex.h"
+#include "near_input.h"
 #include "aes_ctr.h"
 typedef int transport,beken_queue_t,OpusEncoder,OpusDecoder;
 static int live,muted,frames,decoded,voice,seq,order,packets;
@@ -49,6 +50,9 @@ int render_hold(void) { return 0; }
 int capture_tick(int16_t *p,unsigned *l)
 { assert(live); *l=energy; p[0]=++frames; return voice; }
 int capture_local(void) { return voice; }
+void uplink_start(void) {}
+void uplink_report(void) {}
+int uplink_tick(int16_t *p,unsigned *l) { return capture_tick(p,l); }
 #include "voice.c"
 static void text_msg(char *s)
 {
@@ -194,6 +198,73 @@ static void speaker_request_test(void)
 }
 #endif
 
+static void near_test(void)
+{
+    NearInput input;
+    near_start(&input);
+    int16_t pcm_in[N]={0};
+    unsigned level=0;
+    for (unsigned i=0;i<8;i++) {
+        near_select(&input,6,200);
+        assert(!near_condition(&input,pcm_in,N,&level));
+    }
+    assert(near_select(&input,900,10)==1);
+    for (unsigned i=0;i<N;i++) pcm_in[i]=i%2?220:-220;
+    assert(near_condition(&input,pcm_in,N,&level) && level>800);
+    for (unsigned i=0;i<N;i++) pcm_in[i]=i%2?32767:-32768;
+    assert(near_condition(&input,pcm_in,N,&level) && input.limited);
+    for (unsigned i=0;i<N;i++) assert(pcm_in[i]>=-30720 && pcm_in[i]<=30720);
+    near_start(&input);
+    assert(!near_select(&input,260,220));
+    puts("PASS stable mic selection, quiet frames, near speech, limiter");
+}
+
+static void missed_turn_test(void)
+{
+    connected=1;
+    ui_follow=1;
+    order=1;
+    text_msg("{\"type\":\"hello\",\"session_id\":\"s8\"}");
+    assert(!listen_now());
+    for (unsigned i=0;i<2;i++) {
+        energy=800; voice=1;
+        for (unsigned j=0;j<17;j++) assert(!tick());
+        energy=0; voice=0;
+        for (unsigned j=0;j<60;j++) assert(!tick());
+        assert(order==3 && waiting_at && !listening && live);
+        frames+=500;
+        assert(!wait_expired());
+        frames++;
+        connected=0;
+        assert(wait_expired()==2);
+        connected=1;
+        ui_follow=0;
+        assert(wait_expired()==2);
+        ui_follow=1;
+        int before=packets;
+        order=1;
+        if (!i) {
+            assert(wait_expired()==1 && live && listening && ui_retry);
+            assert(!turn_stats.sent && order==2);
+        } else assert(wait_expired()==2 && !listening && order==1);
+        assert(packets==before);
+    }
+    text_msg("{\"type\":\"stt\",\"text\":\"question\"}");
+    assert(!wait_expired());
+    text_msg("{\"type\":\"tts\",\"state\":\"start\",\"session_id\":\"old\"}");
+    assert(!speaking && waiting_at);
+    text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
+    text_msg("{\"type\":\"tts\",\"state\":\"sentence_start\",\"text\":\"reply\"}");
+    assert(speaking && !ui_retry && !retry_used && !strcmp(test_caption,"question"));
+    frames+=120;
+    text_msg("{\"type\":\"tts\",\"state\":\"sentence_start\",\"text\":\"reply\"}");
+    assert(!strcmp(test_caption,"reply"));
+    offline();
+    connected=0;
+    assert(!wait_expired() && !live);
+    puts("PASS missed recognition, one retry, no replay, reply deadline and transcript");
+}
+
 int main(void)
 {
     assert(!xz_aes_selftest());
@@ -225,6 +296,8 @@ int main(void)
     assert(!tick() && !muted);
     head=9; offline();
     assert(!live && !sid[0] && tail==head && !speaking);
+    near_test();
+    missed_turn_test();
     follow_test();
     finish_test();
 #ifdef XZ_BT

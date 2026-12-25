@@ -312,6 +312,7 @@ static void display_worker(void *arg)
             panel_r=ui_right;
             panel_ch=ui_channel;
             panel_flash=ui_store_error;
+            panel_retry=ui_retry;
 #ifdef XZ_BT
             panel_bt=ui_bt;
             panel_hz=rm_speaker_rate();
@@ -344,7 +345,7 @@ static void display_worker(void *arg)
 static void ui_start(void)
 {
     if(rtos_init_queue(&captions,"subtitle",sizeof(Subtitle),4) ||
-        rtos_create_thread(&screen_task,BEKEN_DEFAULT_WORKER_PRIORITY+1,"panel",display_worker,10240,NULL)){
+        rtos_create_thread(&screen_task,BEKEN_DEFAULT_WORKER_PRIORITY+1,"panel",display_worker,16384,NULL)){
         ui_errors++;
         pc_log("LCD TASK FAILED");
     }

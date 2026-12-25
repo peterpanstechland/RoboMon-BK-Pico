@@ -4,6 +4,11 @@
 #include <modules/wifi.h>
 #include <modules/opus.h>
 #include <modules/pm.h>
+#include <components/system.h>
+/* The BK7258 ROM/CP records both reasons before clearing the PMU bits.
+ * The AP SDK implements these accessors but omits them from system.h. */
+extern uint32_t bk_misc_get_cp_reset_reason(void);
+extern uint32_t bk_misc_get_ap_reset_reason(void);
 #include <bk_websocket_client.h>
 #include "bk_ef.h"
 #include "portal.h"
@@ -48,7 +53,23 @@ static Gate gate;
 /* Give the final UDP packet a short head start. Do not wait for an ADC
  * frame count alone: a slow worker must not turn this into a multi-second wait. */
 enum { ENDPOINT_BLOCKS = 6, ENDPOINT_LIMIT_MS = 180 };
-static unsigned endpoint_left;
+static unsigned endpoint_left, stt_at, retry_used;
+static unsigned health_at, played_packets;
+static _Atomic unsigned ui_retry;
+
+static void voice_health(void)
+{
+#ifndef XZ_TEST
+    char line[128];
+    snprintf(line,sizeof line,"HEALTH %u %u %u %u %u %u %u %u",pc_now(),
+             (unsigned)bk_misc_get_ap_reset_reason(),(unsigned)bk_misc_get_cp_reset_reason(),
+             (unsigned)rtos_get_free_heap_size(),(unsigned)rtos_get_minimum_free_heap_size(),
+             (unsigned)rtos_get_psram_free_heap_size(),
+             (unsigned)rtos_get_psram_minimum_free_heap_size(),played_packets);
+    pc_log(line);
+    health_at=pc_now();
+#endif
+}
 /* Owned by the voice worker. No transcript, audio bytes or network identifiers. */
 static struct {
     unsigned turn, captured, voiced, peak, sent, dropped, consecutive, stt, tts;
@@ -79,7 +100,11 @@ static void turn_begin(const char *phase)
     turn_stats.turn = next;
     turn_stats.begin_ms = pc_now();
     endpoint_left = 0;
+    uplink_start();
+    stt_at=0;
+    played_packets=0;
     turn_report(phase);
+    voice_health();
 }
 #ifndef XZ_TEST
 static bool conversation;
@@ -150,6 +175,7 @@ static void stop_audio(void)
 {
     endpoint_left=0;
     waiting_at=ui_level=0;
+    stt_at=retry_used=ui_retry=0;
     duplex_end();
 #ifndef XZ_TEST
     ui_left = ui_right = 0;
@@ -213,6 +239,7 @@ static int listen_now(void)
     started=pc_now();
     silence=used=0;
     opus_encoder_ctl(enc,OPUS_RESET_STATE);
+    ui_retry=retry_used=0;
     turn_begin(cut ? "BARGE" : "KEY");
     pc_log(cut?"BARGE-IN":"LISTEN");
     return 0;
@@ -263,6 +290,7 @@ static int end_turn(int button)
     ui_left=ui_right=0;
 #endif
     waiting_at=pc_now();
+    uplink_report();
     pc_log("WAIT TTS");
     if (turn_stats.stt) return 0;
     if (button && ui_follow && turn_stats.sent) {
@@ -299,7 +327,7 @@ static int tick(void)
     unsigned level;
     int16_t *frame=history[cursor];
     unsigned capture_start = pc_now();
-    int speech=capture_tick(frame,&level);
+    int speech=listening?uplink_tick(frame,&level):capture_tick(frame,&level);
     if (listening) turn_stats.cap_ms += pc_now() - capture_start;
     if (speech < -1) return -1;
     if (speech < 0) return 0;
@@ -387,7 +415,7 @@ static int decode_opus(const unsigned char *data,int len)
     int wide=down_rate==24000;
     int n=opus_decode(dec,(unsigned char *)data,len,wide?hi:pcm,wide?1920:6*N,0);
     if (n<=0) return -1;
-    if (data) decoded_since_reset=1;
+    if (data) { decoded_since_reset=1; played_packets++; }
     if (wide) {
         if (n%3) n-=n%3;
         int m=n*2/3;
@@ -451,6 +479,25 @@ static int begin_auto_listen(void)
     pc_log("LISTEN");
     return 0;
 }
+/* Only an existing continuous conversation can retry. Reuse the open
+ * channel once, without resending audio, reopening a closed channel or
+ * mistaking a slow reply with valid STT for a missed utterance. */
+static int wait_expired(void)
+{
+    if (!waiting_at || speaking || listening ||
+        pc_now()-waiting_at <= (turn_stats.stt ? 30000u : 10000u)) return 0;
+    turn_report("TIMEOUT");
+    if (ui_follow && !retry_used && !turn_stats.stt && turn_stats.sent &&
+        turn_stats.voiced && sid[0] && connected && duplex_active()) {
+        retry_used=1;
+        if (begin_auto_listen()) return -1;
+        ui_retry=1;
+        pc_log("WAIT / RETRY");
+        return 1;
+    }
+    return 2;
+}
+
 static int receive(Packet *p)
 {
     if (p->type==2) {
@@ -492,6 +539,8 @@ static int receive(Packet *p)
             cJSON_Delete(j);
             return 0;
         }
+        if (!field(j,"text")[0]) { cJSON_Delete(j); return 0; }
+        stt_at=pc_now();
         turn_stats.stt++;
         turn_report("STT");
 #ifdef XZ_BT
@@ -504,6 +553,8 @@ static int receive(Packet *p)
 #endif
             ui_text(field(j,"text"));
     } else if (!strcmp(type,"tts") && sid[0]) {
+        const char *source=field(j,"session_id");
+        if (*source && strcmp(source,sid)) { cJSON_Delete(j); return 0; }
 #ifndef XZ_TEST
         if (!conversation) {
             pc_log("TTS / SKIP");
@@ -513,6 +564,7 @@ static int receive(Packet *p)
 #endif
         if (!strcmp(state,"start")) {
             endpoint_left=0;
+            retry_used=ui_retry=0;
             turn_stats.tts++;
             turn_report("TTS");
             draining=0;
@@ -574,7 +626,9 @@ static int receive(Packet *p)
                 }
             }
         } else if (!strcmp(state,"sentence_start") && speaking) {
-            ui_text(field(j,"text"));
+            /* Give the user time to compare the server transcript with
+             * the question before replacing it with reply subtitles. */
+            if (!stt_at || pc_now()-stt_at>=2300) ui_text(field(j,"text"));
         } else if (!strcmp(state,"stop") && speaking) {
             draining=1;
             primed=1;
@@ -1005,7 +1059,11 @@ static int command(Command *c)
                 barge_get(), ui_follow);
         return 0;
     }
-    if (!strcmp(c->op,"turn")) { turn_report("STAT"); return 0; }
+    if (!strcmp(c->op,"turn")) {
+        turn_report("STAT");
+        voice_health();
+        return 0;
+    }
     if (!strcmp(c->op,"lcd")) { ui_report(); return 0; }
     if (!strcmp(c->op,"up") || !strcmp(c->op,"down") || !strcmp(c->op,"vol")) {
         int n=ui_volume;
@@ -1083,7 +1141,8 @@ static void worker(void *arg)
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 7");
+    pc_log("XZ / TURN 8");
+    voice_health();
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();
     network_init();
@@ -1186,17 +1245,12 @@ static void worker(void *arg)
          * let the capture ring fill and then get reported as a mic fault.
          * Fill the speaker before AEC, then once more after it. */
         for (int i=0;i<4;i++) if (feed_speaker()) goto fail;
+        if (speaking && pc_now()-health_at>=1800) voice_health();
         if (waiting_at && !speaking && !listening) {
             unsigned level;
             int16_t junk[N];
-            if (pc_now()-waiting_at > (turn_stats.stt ? 30000u : 10000u)) {
-                turn_report("TIMEOUT");
-                pc_log("WAIT / TIMEOUT");
-                close_channel(1);
-            } else {
-                int ready = capture_tick(junk, &level);
-                if (ready < -1 || endpoint_tick(ready >= 0)) goto fail;
-            }
+            int ready = capture_tick(junk, &level);
+            if (ready < -1 || endpoint_tick(ready >= 0)) goto fail;
         }
         if ((speaking || listening) && (pc_now()-started>90000 || tick())) goto fail;
         if (feed_speaker()) goto fail;
@@ -1229,6 +1283,16 @@ static void worker(void *arg)
 #ifdef XZ_BT
         if (ui_bt) continue;
 #endif
+        /* Consume queued replies before acting on the response deadline. */
+        if (waiting_at && tail==head && connected && link==RM_WIFI_UP && conversation) {
+            int action=wait_expired();
+            if (action<0) goto fail;
+            if (action==2) {
+                pc_log("WAIT / TIMEOUT");
+                close_channel(1);
+                ui_text("回复超时，按 F1 再试");
+            }
+        }
         if (speaking && !primed && (hold_count()>=3 || pc_now()-started>=200)) {
             primed=1;
             gate=(Gate){0};
@@ -1261,7 +1325,7 @@ int main(void)
 {
     static beken_thread_t thread;
     bk_init();
-    if (rtos_create_thread(&thread,BEKEN_DEFAULT_WORKER_PRIORITY,"xz",worker,40960,NULL)) pc_log("TASK FAILED");
+    if (rtos_create_thread(&thread,BEKEN_DEFAULT_WORKER_PRIORITY,"xz",worker,65536,NULL)) pc_log("TASK FAILED");
     return 0;
 }
 #endif

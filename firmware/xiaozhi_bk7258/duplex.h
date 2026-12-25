@@ -8,6 +8,10 @@ void duplex_end(void);
 void local_mic_end(void);
 void mute_now(void);
 int capture_tick(int16_t *dst,unsigned *level);
+/* Online listen only. The speaker must be silent. */
+void uplink_start(void);
+void uplink_report(void);
+int uplink_tick(int16_t *dst,unsigned *level);
 int render_begin(void);
 void render_end(void);
 unsigned mic_level(unsigned ch);

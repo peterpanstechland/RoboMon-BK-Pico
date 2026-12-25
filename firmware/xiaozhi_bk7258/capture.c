@@ -5,12 +5,31 @@
 #include "pc_mic.h"
 #include <common/bk_include.h>
 #include <string.h>
+#include <stdio.h>
 #include <stdatomic.h>
 #include <modules/aec_v3.h>
 #include <modules/pm.h>
 #include <os/mem.h>
 #include "duplex.h"
 #include "speech_level.h"
+#include "near_input.h"
+static NearInput uplink;
+static unsigned worst_gap;
+
+void uplink_start(void)
+{
+    near_start(&uplink);
+    worst_gap=0;
+}
+
+void uplink_report(void)
+{
+    char line[108];
+    snprintf(line,sizeof line,"INPUT %u %u %u %u %u %u %u %u",uplink.frames,
+             uplink.chosen+1,uplink.strength[0],uplink.strength[1],uplink.peak,
+             uplink.limited,uplink.floor,worst_gap);
+    pc_log(line);
+}
 static SpeechLevel speech_level;
 #include "audio_osi.inc"
 
@@ -116,7 +135,7 @@ int duplex_begin(void)
 int render_begin(void) { return pc_spk_open(); }
 void render_end(void) { pc_spk_close(); }
 
-int capture_tick(int16_t *dst, unsigned *level)
+static int capture_block(int16_t *dst, unsigned *level, int near_end)
 {
     if (!active) return -2;
     /* One 20 ms frame. A tight loop used to drain the ring in a few
@@ -142,6 +161,7 @@ int capture_tick(int16_t *dst, unsigned *level)
     /* Keep the 20 ms cadence across a short encoder stall. The DMA reader
      * drops older samples when more than two blocks are already queued. */
     unsigned now = pc_now();
+    if (near_end && uplink.frames && now-last_frame>worst_gap) worst_gap=now-last_frame;
     last_frame = now - last_frame >= 40 ? now - 20 : last_frame + 20;
     pc_spk_reference(ref, N);
     for (unsigned ch = 0; ch < 2; ++ch) {
@@ -151,8 +171,14 @@ int capture_tick(int16_t *dst, unsigned *level)
             lpf[ch] += (sample*256 - lpf[ch])/64;
             int ac = sample - lpf[ch]/256;
             power += (int64_t)ac * ac;
+            if (near_end) mic[2*i+ch]=(int16_t)(ac>32767?32767:ac<-32768?-32768:ac);
         }
         levels[ch] = root_u64(power/N);
+    }
+    if (near_end) {
+        unsigned channel=near_select(&uplink,levels[0],levels[1]);
+        for (unsigned i=0;i<N;i++) dst[i]=mic[2*i+channel];
+        return near_condition(&uplink,dst,N,level);
     }
     for (int i=0;i<N;i++) {
         int x=((int)mic[2*i]+mic[2*i+1])/2;
@@ -172,6 +198,9 @@ int capture_tick(int16_t *dst, unsigned *level)
     *level = normalize_speech(&speech_level, dst, N, clean_level);
     return clean_level > noise*2 + 24 && *level > 160;
 }
+int capture_tick(int16_t *dst, unsigned *level) { return capture_block(dst,level,0); }
+int uplink_tick(int16_t *dst, unsigned *level) { return capture_block(dst,level,1); }
+
 int capture_local(void)
 {
     if (clean_level < 95) return 0;
