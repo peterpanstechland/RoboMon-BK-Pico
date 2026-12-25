@@ -4,7 +4,7 @@
 static uint16_t fb[320*320];
 static void snapshot(const char *suffix)
 {
-    PanelView v={UI_OFF,0,68,0,12,0,200,0,NULL};
+    PanelView v={UI_OFF,0,68,0,12,0,200,0,NULL,FACE_NEUTRAL};
     draw_panel(fb,&v);
     char file[64];
     snprintf(file,sizeof file,"ui-%s.rgb565",suffix);
@@ -66,7 +66,7 @@ int main(void)
     switch_page(&menu,WAKE_DELETE);
     snapshot("call-delete");
     switch_page(&menu,HOME);
-    PanelView ready={UI_READY,2,82,0,11,0,200,0,NULL};
+    PanelView ready={UI_READY,2,82,0,11,0,200,0,NULL,FACE_NEUTRAL};
     panel_monitor=1;
     draw_panel(fb,&ready);
     FILE *armed=fopen("ui-call-armed.rgb565","wb");
@@ -98,7 +98,9 @@ int main(void)
     snapshot("joined");
     menu.page=HOME;
     for(int m=0;m<UI_COUNT;m++){
-        PanelView v={m,m<=UI_JOIN?0:2,42,0,25,645,950,0,NULL};
+        PanelView v={m,m<=UI_JOIN?0:2,42,0,25,645,950,0,NULL,FACE_NEUTRAL};
+        panel_l=m==UI_LISTEN?286:0;
+        panel_r=m==UI_LISTEN?243:0;
         if(m==UI_SPEAK)v.caption="你好，我是小智。今天想聊些什么？";
         const char *p=panel_titles[m];
         while(*p)assert(symbol(next_rune(&p),28));
@@ -111,5 +113,26 @@ int main(void)
     char fragment[]={0xe6,0};
     const char *p=fragment;
     assert(next_rune(&p)=='?' && !*p);
+    uint32_t signatures[FACE_COUNT];
+    for (unsigned i=0;i<FACE_COUNT;i++) {
+        PanelView view={UI_SPEAK,2,86,0,21,18400,1740,0,"你好，今天过得怎么样？",i};
+        if (i==FACE_LAUGHING) view.caption="再给你讲一个笑话吧！";
+        if (i==FACE_SURPRISED) view.caption="哇，真没想到！";
+        if (i==FACE_LOVING) view.caption="很高兴认识你！";
+        if (i==FACE_COOL) view.caption="准备好了，出发！";
+        if (i==FACE_SAD) view.caption="我在这里听你说。";
+        if (i==FACE_ANGRY) view.caption="这也太过分了！";
+        draw_panel(fb,&view);
+        uint32_t sig=1;
+        for (int j=46*320;j<185*320;j++) sig=sig*33u+fb[j];
+        for (unsigned k=0;k<i;k++) assert(sig!=signatures[k]);
+        signatures[i]=sig;
+        char file[64];
+        snprintf(file,sizeof file,"face-%s.rgb565",face_names[i]);
+        FILE *img=fopen(file,"wb");
+        assert(img && fwrite(fb,2,320*320,img)==320*320);
+        fclose(img);
+    }
+    printf("PASS %d expression frames\n",FACE_COUNT);
     printf("PASS %d display states\n",UI_COUNT);
 }

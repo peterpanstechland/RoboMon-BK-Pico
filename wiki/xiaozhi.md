@@ -8,6 +8,19 @@ RoboMon BK Pico A9.5 EVT R1 上的两颗麦克风配合原厂 PicoCalc V2.0 的�
 
 以上为主机调用固件绘制代码输出的 320 × 320 画面，电量、网络和音量均为示例。
 
+## TURN 19 · 回答时切换表情
+
+![小智待机、聆听、思考与六种回答表情](../assets/xz-turn19-faces.png)
+
+按 **F1** 开始对话。薄荷绿表示聆听，两侧声条分别反映两颗麦克风的输入。紫色问号表示正在等回复。播报时头像根据服务端发来的表情改变眼神、配色和装饰，两侧声条和下巴的灯跟随播放峰值。开始下一轮、打断或退出时会清除上一轮的表情。图中字幕和状态数值均为演示数据。
+
+### 接入与排查
+
+- 设备从[小智协议](https://github.com/78/xiaozhi-esp32/blob/main/docs/websocket.md)的 `llm` 消息读取 `emotion`。例如，在当前会话收到 `{"type":"llm","emotion":"happy"}` 会显示金色笑眼。也支持 `tts` 的 `start` 和 `sentence_start` 携带 `emotion`。
+- 没有可用标签时，`llm.text` 中单独出现的受支持表情符号也能触发切换。正常字幕和用户转写不参与表情判断。服务端未指定表情时，回答使用默认青色眼睛。不同服务端返回的标签可能不同。
+- 串口 `FACE RX n` 表示收到的表情编号，`FACE LCD n` 表示表情变化后的屏幕刷新已完成。相同编号连续到达不会重复报告刷新。`0` 为默认表情，`1` 为开心，`9` 为惊讶，`14` 为放松。`RX 21` 表示未知标签，回退到默认表情。
+- [标签表](../firmware/xiaozhi_bk7258/emotion.h)按编号 0–20 排列。[像素头像](../firmware/xiaozhi_bk7258/avatar.h)由屏幕任务绘制。运行 [主机测试和预览脚本](../firmware/xiaozhi_bk7258/README.md#windows-build) 可离线复现。
+
 ## PC2.1 · F5 切换蓝牙音箱
 
 ![蓝牙配对](../assets/xz-pc21-pair.png) ![手机音频播放](../assets/xz-pc21-playing.png)

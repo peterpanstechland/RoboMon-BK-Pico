@@ -270,6 +270,7 @@ static void display_worker(void *arg)
     unsigned start=pc_now(),message=start,draw=0,bat=start-6000,probe=start;
     int prev=-1,full=1,blink=0,oldvol=-1,oldbat=-2,charging=0,oldwifi=-1;
     int prevkey=-1,oldlink=-1;
+    unsigned oldface=FACE_NEUTRAL;
     unsigned oldmenu=0,oldchan=0,oldstore=0;
     for(;;){
         unsigned now=pc_now();
@@ -305,7 +306,8 @@ static void display_worker(void *arg)
 
         if(!ui_pin && m!=UI_WAIT && m!=UI_SPEAK && m!=UI_READY)sub.text[0]=0;
         if(sub.text[0] && !ui_pin && now-message>12000){sub.text[0]=0;changed=1;}
-        int eye=(now-start)%4200<135;
+        unsigned mood=(m==UI_SPEAK || m==UI_WAIT)?ui_emotion:FACE_NEUTRAL;
+        int eye=(now-start)%4200>=4060;
         int animate=m!=UI_OFF && m!=UI_WIFI && m!=UI_READY && m!=UI_ERROR;
 #ifdef XZ_BT
         if (ui_bt && menu.page) {
@@ -317,11 +319,11 @@ static void display_worker(void *arg)
         if (menu.page==WAKE_SETUP && now-draw>=140) changed=1;
         if (panel_monitor!=call_ui.monitor || panel_paused!=call_ui.paused) changed=1;
 #endif
-        if(full || m!=prev || changed || eye!=blink || oldvol!=ui_volume ||
+        if(full || m!=prev || changed || mood!=oldface || eye!=blink || oldvol!=ui_volume ||
             oldbat!=ui_battery || oldwifi!=ui_wifi || menu.revision!=oldmenu || ui_channel!=oldchan ||
             ui_store_error!=oldstore || link_rev!=oldlink ||
             ((animate || sub.text[0]) && now-draw>=105)){
-            PanelView v={m,ui_wifi,ui_battery,charging,ui_volume,ui_level,now-start,(now-message)/2400,sub.text};
+            PanelView v={m,ui_wifi,ui_battery,charging,ui_volume,ui_level,now-start,(now-message)/2400,sub.text,mood};
             if(m==UI_TONE)v.level=800;
             panel_prefs=(Preferences){2,ui_volume,ui_profile,barge_get(),ui_follow,ui_light,ui_kbd};
             panel_link=use_mqtt?"MQTT":"WS";
@@ -353,6 +355,12 @@ static void display_worker(void *arg)
                 continue;
             }
             panel_bad=0;
+            if (mood!=oldface) {
+                char status[28];
+                snprintf(status,sizeof status,"FACE LCD %u",mood);
+                pc_log(status);
+                oldface=mood;
+            }
             uint16_t *p=last;last=next;next=p;
             if(prev < 0){pc_log("LCD 320x320 FIRST FRAME");ui_report();}
             full=0;draw=now;prev=m;blink=eye;oldvol=v.volume;oldbat=v.battery;oldwifi=v.wifi;

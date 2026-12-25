@@ -6,6 +6,7 @@
 #include "panel_font.inc"
 #include "ascii.inc"
 #include "menu.h"
+#include "emotion.h"
 
 enum display_mode { UI_BOOT, UI_OFF, UI_JOIN, UI_WIFI, UI_WS, UI_READY, UI_LISTEN,
     UI_WAIT, UI_SPEAK, UI_REC, UI_PLAY, UI_TONE, UI_MIC, UI_ERROR, UI_COUNT };
@@ -13,6 +14,7 @@ typedef struct {
     int mode, wifi, battery, charging, volume, level;
     unsigned elapsed, page;
     const char *caption;
+    unsigned emotion;
 } PanelView;
 static const char *const panel_titles[UI_COUNT]={
     "小智启动","离线待机","连接网络","等待服务","连接服务","小智就绪","正在聆听",
@@ -23,10 +25,10 @@ static const char *const panel_hints[UI_COUNT]={
     "可以直接说话打断","请说话，3 秒后自动回放","内置左右喇叭","左、右、左右同响",
     "正在读取麦克风电平","按 F9 检查网络"};
 #define RGB16(r,g,b) ((((r)&248)<<8)|(((g)&252)<<3)|((b)>>3))
-enum { INK=RGB16(5,12,18), WHITE=RGB16(235,247,243), GRAY=RGB16(148,178,183),
-       FAINT=RGB16(36,58,68), GRID=RGB16(20,37,47), STEEL=RGB16(107,144,159),
-       EDGE=RGB16(190,214,220), MINT=RGB16(73,249,200), LIME=RGB16(183,250,87),
-       ORANGE=RGB16(255,183,77), CORAL=RGB16(255,108,89), BLUE=RGB16(97,203,255) };
+enum { INK=RGB16(9,12,24), WHITE=RGB16(243,246,255), GRAY=RGB16(166,182,204),
+       FAINT=RGB16(45,56,82), GRID=RGB16(18,23,41), STEEL=RGB16(100,120,154),
+       EDGE=RGB16(207,220,242), MINT=RGB16(60,242,200), LIME=RGB16(185,251,80),
+       ORANGE=RGB16(255,186,81), CORAL=RGB16(255,91,84), BLUE=RGB16(109,196,255) };
 static uint16_t *canvas;
 static void box(int x,int y,int w,int h,uint16_t c)
 {
@@ -142,89 +144,55 @@ static void subtitles(const char *s,unsigned page)
         a=next;
     }
     const char *b=fit_line(a);
-    caption(160,*b?221:231,16,EDGE,a,b);
-    if(*b)caption(160,242,16,EDGE,b,fit_line(b));
+    caption(160,*b?224:234,16,EDGE,a,b);
+    if(*b)caption(160,245,16,EDGE,b,fit_line(b));
 }
-/* Symmetric clipped facets drawn in mask coordinates, positive x points right. */
-static void facet(int y,int h,int l0,int r0,int l1,int r1,uint16_t c)
+#include "avatar.h"
+
+static void cut_box(int x,int y,int w,int h,int radius,unsigned color)
 {
-    for(int i=0;i<h;i++){
-        int l=(l0*(h-i)+l1*i+h/2)/h,r=(r0*(h-i)+r1*i+h/2)/h;
-        box(160+l,55+y+i,r-l,1,c);
-        box(160-r,55+y+i,r-l,1,c);
+    for(int j=0;j<h;j++){
+        int edge=j<h-1-j?j:h-1-j;
+        int inset=radius>edge?radius-edge:0;
+        box(x+inset,y+j,w-2*inset,1,color);
     }
 }
-static void mask_icon(unsigned tick,unsigned accent,int active)
+static void keycap(int x,const char *key,const char *name,unsigned accent)
 {
-    facet(1,19,66,66,47,66,WHITE);
-    facet(20,18,47,66,31,50,WHITE);
-    facet(38,8,31,50,39,42,STEEL);
-    facet(44,16,63,63,47,63,EDGE);
-    facet(60,18,47,63,47,47,STEEL);
-    facet(76,19,63,63,44,63,WHITE);
-    facet(95,17,44,63,27,46,WHITE);
-    facet(112,15,27,46,27,31,STEEL);
-    facet(13,17,0,23,0,40,WHITE);
-    facet(30,11,0,40,0,40,WHITE);
-    facet(41,11,0,40,0,51,WHITE);
-    facet(52,23,0,51,0,51,WHITE);
-    facet(75,7,0,51,0,44,EDGE);
-    facet(82,10,0,44,0,44,EDGE);
-    facet(92,11,0,44,0,31,EDGE);
-    facet(103,7,0,31,0,31,EDGE);
-    facet(110,16,0,31,0,15,EDGE);
-    facet(126,5,0,15,0,0,STEEL);
-    /* Terminal mark and slotted jaw. */
-    for(int j=0;j<18;j++)box(144+(j<9?j:17-j),77+j,6,1,INK);
-    box(162,90,14,5,INK);
-    box(157,158,6,29,INK);
-    facet(103,29,14,19,14,19,INK);
-    facet(85,12,0,2,0,9,INK);
-    facet(97,3,0,9,5,9,INK);
-    /* Dark angled sockets with a short blink. */
-    facet(53,13,37,37,8,37,INK);
-    facet(66,7,8,37,8,37,INK);
-    facet(73,10,8,37,18,27,INK);
-    int blink=tick%4200<135;
-    if(blink)facet(67,3,12,33,12,33,accent);
-    else{
-        facet(60,9,33,33,12,33,accent);
-        facet(69,active?6:3,12,33,15,30,accent);
-        facet(active?75:72,4,15,30,19,26,accent);
-    }
+    cut_box(x,282,34,24,4,accent);
+    pixel_text(x+6,287,key,2,accent==FAINT?WHITE:INK);
+    phrase(x+57,286,16,WHITE,name);
 }
-static void keycap(int x,const char *key,const char *name)
+static void topbar(const PanelView *v,unsigned color)
 {
-    box(x,281,34,24,FAINT);
-    box(x+1,282,32,22,GRID);
-    pixel_text(x+6,286,key,2,WHITE);
-    phrase(x+56,285,16,EDGE,name);
+    cut_box(14,11,27,20,4,color);
+    pixel_text(16,14,">_",2,INK);
+    pixel_text(49,14,"ROBOMON",2,WHITE);
+    for(int i=0;i<3;i++) {
+        box(191+i*6,24-i*5,4,4+i*5,v->wifi==2?MINT:STEEL);
+    }
+    if(v->wifi!=2)
+        for(int i=0;i<15;i++) box(191+i,14+i,3,3,v->wifi==1?ORANGE:CORAL);
+    char n[12];
+    if(v->battery<0) strcpy(n,"--");
+    else snprintf(n,sizeof n,"%d%%",v->battery);
+    pixel_text(268-(int)strlen(n)*12,14,n,2,WHITE);
+    cut_box(275,13,26,16,2,GRAY);
+    box(277,15,22,12,INK);box(302,18,3,6,GRAY);
+    if(v->battery>=0)box(279,17,(18*v->battery+50)/100,8,v->battery<15?CORAL:MINT);
+    if(v->charging)pixel_text(282,14,"+",2,WHITE);
 }
 #include "menu_draw.h"
 static void draw_panel(uint16_t *pixels,const PanelView *v)
 {
     canvas=pixels;
     const int m=v->mode;
-    unsigned t=v->elapsed;
-    unsigned color=m==UI_ERROR?CORAL:m==UI_LISTEN||m==UI_REC?MINT:
-        m==UI_WAIT||m==UI_JOIN||m==UI_WS?ORANGE:
-        m==UI_SPEAK||m==UI_PLAY||m==UI_TONE?BLUE:LIME;
+    unsigned mood=m==UI_SPEAK || m==UI_WAIT?v->emotion:FACE_NEUTRAL;
+    if (mood>=FACE_COUNT) mood=FACE_NEUTRAL;
+    if (!mood && m==UI_WAIT) mood=FACE_THINKING;
+    unsigned color=face_color(mood,m);
     box(0,0,320,320,INK);
-    box(16,12,26,20,color);
-    pixel_text(18,15,">_",2,INK);
-    pixel_text(51,15,"ROBOMON",2,WHITE);
-    for(int j=0;j<3;j++)box(176+j*6,24-j*5,4,5+j*5,v->wifi==2?MINT:STEEL);
-    if(v->wifi!=2)for(int i=0;i<15;i++)box(176+i,13+i,3,3,v->wifi==1?ORANGE:CORAL);
-    box(208,14,1,16,FAINT);
-    char n[16];
-    if(v->battery<0)strcpy(n,"--");
-    else snprintf(n,sizeof n,"%d%%",v->battery);
-    pixel_text(270-(int)strlen(n)*12,15,n,2,EDGE);
-    box(277,14,24,16,STEEL);box(279,16,20,12,INK);box(301,19,3,6,STEEL);
-    if(v->battery>=0)box(281,18,(16*v->battery+50)/100,8,v->battery<15?CORAL:MINT);
-    if(v->charging)pixel_text(284,15,"+",2,WHITE);
-    box(16,43,288,1,FAINT);
-    box(16,43,30,2,color);
+    topbar(v,menu.page?MINT:color);
 #ifdef XZ_BT
     if (panel_bt) { draw_bt(v); return; }
     if (menu.page==WAKE_SETUP && call_ui.training) {
@@ -233,61 +201,56 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
     }
 #endif
     if (menu.page) { draw_menu(); return; }
-    for(int side=0;side<2;side++){
-        int sign=side?-1:1;
-        for(int y=64;y<183;y+=12)for(int j=0;j<5;j++)box(159+sign*(81+j*12),y,2,2,GRID);
-        for(int i=0;i<9;i++){
-            int wave=(int)((t/105+3*i)%12); if(wave>6)wave=12-wave;
-            int h=(i==3||i==6?4:1);
-            if(m==UI_LISTEN||m==UI_REC||m==UI_SPEAK||m==UI_PLAY||m==UI_TONE||m==UI_MIC)
-                h+=wave*(v->level>1200?25:4+(int)v->level/60)/6;
-            if(m==UI_WAIT||m==UI_JOIN||m==UI_WS)h+=wave*2;
-            box(158+sign*(81+i*7),121-h,4,h*2,i==3||h>8?color:STEEL);
-        }
+    avatar(v,mood,color);
+    phrase(160,191,28,WHITE,panel_titles[m]);
+    int dist=(int)strlen(panel_titles[m])/3*14+13;
+    for (int side=-1;side<=1;side+=2) {
+        for (int i=0;i<3;i++)
+            for (int j=0;j<10;j++)
+                box(159+side*(dist+6*i)+2-j/3,201+j,3,1,shade(color,32-10*i));
     }
-    mask_icon(t,color,m==UI_LISTEN||m==UI_REC);
-    phrase(160,190,28,WHITE,panel_titles[m]);
     if (m==UI_PLAY || m==UI_TONE || m==UI_LISTEN) {
         char line[48];
         if (m==UI_PLAY) snprintf(line,sizeof line,"CH%u   RMS %u / %u",panel_ch,panel_l,panel_r);
         else if (m==UI_TONE) snprintf(line,sizeof line,"%s",panel_ch==1?"左声道":panel_ch==2?"右声道":"左右同响");
         else snprintf(line,sizeof line,"MIC 1  %u    MIC 2  %u",panel_l,panel_r);
         if (m == UI_LISTEN && panel_retry) {
-            phrase(160,222,16,ORANGE,"没收到识别结果，请再说一次");
-            phrase(160,244,16,GRAY,"Esc 结束对话");
+            phrase(160,224,16,ORANGE,"没收到识别结果，请再说一次");
+            phrase(160,245,16,GRAY,"Esc 结束对话");
 #ifdef XZ_BT
         } else if (m == UI_LISTEN) {
-            phrase(160,222,16,EDGE,line);
-            phrase(160,244,16,GRAY,"可以说“进入蓝牙音箱”");
+            phrase(160,224,16,EDGE,line);
+            phrase(160,245,16,GRAY,"可以说“进入蓝牙音箱”");
 #endif
-        } else phrase(160,231,16,EDGE,line);
+        } else phrase(160,234,16,EDGE,line);
 #ifdef XZ_BT
     } else if (m==UI_READY && panel_monitor) {
-        phrase(160,222,16,MINT,"本地唤醒监听中");
-        phrase(160,244,16,GRAY,"说出唤醒词，看到聆听再提问");
+        phrase(160,224,16,MINT,"本地唤醒监听中");
+        phrase(160,245,16,GRAY,"说出唤醒词，看到聆听再提问");
 #endif
     } else if (v->caption && v->caption[0]) subtitles(v->caption,v->page);
-    else if (m==UI_SPEAK && panel_prefs.barge==3) phrase(160,231,16,GRAY,"按 Esc 停止播报");
+    else if (m==UI_SPEAK && panel_prefs.barge==3) phrase(160,234,16,GRAY,"按 Esc 停止播报");
 #ifdef XZ_BT
     else if (m==UI_READY && panel_paused)
-        phrase(160,231,16,ORANGE,"唤醒暂停  ·  F4 检查设置");
+        phrase(160,234,16,ORANGE,"唤醒暂停  ·  F4 检查设置");
     else if (m==UI_OFF || m==UI_READY)
-        phrase(160,231,16,GRAY,m==UI_OFF?"F2 回听  F3 试音  F5 蓝牙":"F5 蓝牙音箱  F9 配网");
+        phrase(160,234,16,GRAY,m==UI_OFF?"F2 回听  F3 试音  F5 蓝牙":"F5 蓝牙音箱  F9 配网");
 #endif
-    else phrase(160,231,16,GRAY,panel_hints[m]);
-    box(16,268,288,1,FAINT);
-    if(m==UI_REC || m==UI_PLAY || m==UI_TONE || m==UI_MIC) keycap(16,"F2","取消");
-    else if(m==UI_READY) keycap(16,"F1","对话");
-    else if(m==UI_LISTEN) keycap(16,"F1","发送");
-    else if(m==UI_SPEAK||m==UI_WAIT) keycap(16,"F1","停止");
-    else if(m!=UI_BOOT) keycap(16,"F9","配网");
-    if(m==UI_READY || m==UI_OFF || m==UI_WIFI || m==UI_ERROR) keycap(102,"F4","设置");
+    else phrase(160,234,16,GRAY,panel_hints[m]);
+    box(0,273,320,47,GRID);
+    box(0,273,320,1,FAINT);
+    if(m==UI_REC || m==UI_PLAY || m==UI_TONE || m==UI_MIC) keycap(14,"F2","取消",color);
+    else if(m==UI_READY) keycap(14,"F1","对话",color);
+    else if(m==UI_LISTEN) keycap(14,"F1","发送",color);
+    else if(m==UI_SPEAK||m==UI_WAIT) keycap(14,"F1","停止",color);
+    else if(m!=UI_BOOT) keycap(14,"F9","配网",color);
+    if(m==UI_READY || m==UI_OFF || m==UI_WIFI || m==UI_ERROR) keycap(105,"F4","设置",FAINT);
 #ifdef XZ_BT
-    if (m==UI_LISTEN || m==UI_WAIT || m==UI_SPEAK) keycap(102,"F5","蓝牙");
+    if (m==UI_LISTEN || m==UI_WAIT || m==UI_SPEAK) keycap(105,"F5","蓝牙",FAINT);
 #endif
-    box(190,282,1,22,FAINT);
-    pixel_text(204,286,"V/B",2,GRAY);
-    for(int j=0;j<4;j++)box(250+5*j,297-3*j,3,4+3*j,v->volume*4>25*j?color:FAINT);
+    pixel_text(200,287,"V/B",2,GRAY);
+    for(int j=0;j<5;j++)box(245+5*j,298-3*j,3,4+3*j,v->volume>5*j?color:FAINT);
+    char n[12];
     snprintf(n,sizeof n,"%02d",v->volume);
-    pixel_text(280,286,n,2,WHITE);
+    pixel_text(281,287,n,2,WHITE);
 }

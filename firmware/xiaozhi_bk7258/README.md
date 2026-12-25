@@ -4,6 +4,12 @@
 
 使用 A9.5 EVT R1 的两颗模拟麦克风和原厂 PicoCalc V2.0 的左右喇叭。J9 功放关闭。与 `board` 和 `speaker` 两个独立示例分开构建。离线按 F3 依次检查左、右和双侧同响，F2 回听两个麦克风通道。F4 设置，F9 配网，服务就绪后 F1 对话。
 
+## TURN 19 · 表情界面
+
+[查看 320 × 320 界面预览](../../assets/xz-turn19-faces.png)。聆听时两侧声条分别跟随两颗麦克风，回答时跟随解码音频峰值。头像根据小智返回的表情标记切换，重新聆听时复位。语音打断与扬声器增益沿用 TURN 18。
+
+接入其他服务端时，可在同一会话的回答开始前或播报过程中发送 `{"type":"llm","emotion":"happy"}`。参见[小智 WebSocket 消息说明](https://github.com/78/xiaozhi-esp32/blob/main/docs/websocket.md)和[标签表](emotion.h)。对照串口的 `FACE RX`、`FACE LCD` 编号即可排查收包和显示。
+
 ## TURN 18 · 播放响度与双麦打断
 
 先把模拟滚轮调低。V / B 在 0–12 档保持原有音量曲线，13–25 档为较轻的语音和蓝牙音频增加增益。21–25 档进一步增强小智回答的[语音清晰度与响度](reply_lift.h)。若声音过于紧凑，调到 20 档即可退出这一级处理。F2 的回听增强独立于麦克风采集。TURN 18 在 F4 的标准档支持[双麦播报打断](../../wiki/xiaozhi.md#双麦播报打断)。先估计两路回声，再用两颗麦克风同时确认插话。13–25 档的标准、灵敏模式会在疑似插话时短暂压低喇叭，复核双麦信号。检测到更早的字头时，把回看窗口从 600 ms 延长到最多 1.5 秒。[播放处理](playback_gain.h) · [主机测试](test_playback.c) · [调节与实测方法](../../wiki/xiaozhi.md#调整播放响度) · [English](../../wiki/en/xiaozhi.md#adjust-playback-level)
@@ -40,6 +46,7 @@ PC2.1 is an explicit USB-only build with an extended AP. Read the [partition and
 | Conversation, local tests, Opus and service | [voice.c](voice.c), [mqtt_udp.h](mqtt_udp.h) | Voice task, one session |
 | Network policy and phone setup | [network.h](network.h), [portal.c](portal.c), [portal.html](portal.html) | Station policy in worker, HTTP handoff from AP task |
 | Settings, events and graphics | [prefs.h](prefs.h), [menu.h](menu.h), [display.h](display.h), [menu_draw.h](menu_draw.h) | LCD task, one menu state |
+| Expression and animation | [emotion.h](emotion.h), [avatar.h](avatar.h), [panel_draw.h](panel_draw.h) | Voice publishes a face ID. LCD owns the renderer. |
 | Bluetooth sink | [speaker.c](../picocalc_bk7258/ap/speaker.c), [bt_mode.h](bt_mode.h), [bt_output.c](bt_output.c), [bt_pcm.h](bt_pcm.h) | SBC queue, rate conversion and exclusive PWM ownership |
 | Host checks | [verify.py](verify.py), [test_network.c](test_network.c), [test_controls.c](test_controls.c), [test_host.c](test_host.c), [test_panel.c](test_panel.c) | No board or service needed |
 
@@ -49,7 +56,8 @@ Use the [pinned SDK and prerequisites](../../wiki/en/build.md). From the reposit
 
 ```powershell
 python -X utf8 firmware/xiaozhi_bk7258/verify.py ../bk_avdk_smp
+python -X utf8 firmware/xiaozhi_bk7258/preview.py
 python -X utf8 firmware/xiaozhi_bk7258/build.py ../bk_avdk_smp C:/bk/arm/bin C:/bk/work-xz
 ```
 
-Host snapshots in `out/host` are 320 × 320 little-endian RGB565 with synthetic values. Keep SDK projects, firmware, backups, credentials and audio out of source control. The [MIT license](../../LICENSE) applies to original software. Third-party SDK terms and the [font license](FONT-LICENSE.txt) remain in effect.
+Host snapshots in `out/host` are 320 × 320 little-endian RGB565 with synthetic values. The optional preview script uses Pillow to export PNGs to `out/host/preview`. Keep SDK projects, firmware, backups, credentials and audio out of source control. The [MIT license](../../LICENSE) applies to original software. Third-party SDK terms and the [font license](FONT-LICENSE.txt) remain in effect.

@@ -25,6 +25,9 @@ extern void bk_webclient_set_timeout(int timeout_sec);
 #include <stdatomic.h>
 #include "duplex.h"
 #include "gate.h"
+#include "emotion.h"
+/* Voice owns the message lifetime. Publish only a small value to the LCD. */
+static _Atomic unsigned ui_emotion;
 #ifdef XZ_BT
 #include "speaker_request.h"
 enum { RX_ENTER_SPEAKER = 1 };
@@ -105,6 +108,7 @@ static void turn_report(const char *phase)
 }
 static void turn_begin(const char *phase)
 {
+    ui_emotion=FACE_NEUTRAL;
     unsigned next = turn_stats.turn + 1;
     memset(&turn_stats, 0, sizeof turn_stats);
     turn_stats.turn = next;
@@ -186,6 +190,7 @@ static int control(const char *body)
 }
 static void stop_audio(void)
 {
+    ui_emotion=FACE_NEUTRAL;
     endpoint_left=0;
     waiting_at=ui_level=0;
     stt_at=retry_used=ui_retry=0;
@@ -407,7 +412,8 @@ static int tick(void)
     ui_left = mic_level(0);
     ui_right = mic_level(1);
 #endif
-    ui_level=level;
+    /* During TTS only playback peaks drive the face, never the mic echo. */
+    if (!speaking) ui_level=level;
     if (speaking) onset[cursor]=(uint8_t)capture_onset();
     cursor=(cursor+1)%PRE;
     if (valid<LOOKBACK || listening) valid++;
@@ -484,7 +490,7 @@ static int feed_speaker(void)
             if (a<0) a=-a;
             if ((unsigned)a>peak) peak=a;
         }
-        ui_level=peak/4;
+        ui_level=peak;
         pos+=N;
         return 0;
     }
@@ -603,6 +609,25 @@ static int wait_expired(void)
     return 2;
 }
 
+/* Both transports deliver the original control object to receive(). */
+static void accept_face(cJSON *j, int allow_text)
+{
+    const char *tag=field(j,"emotion");
+    int face=face_lookup(tag);
+    if (face<0 && allow_text) {
+        const char *emoji=field(j,"text");
+        /* Only an isolated emoji can stand in for a missing emotion.
+         * Ordinary words like "love" or "开心" are not control messages. */
+        if ((unsigned char)*emoji>=0xf0 || !strcmp(emoji,"❤️"))
+            face=face_lookup(emoji);
+    }
+    if (face<0 && !*tag) return;
+    ui_emotion=face<0?FACE_NEUTRAL:(unsigned)face;
+    char msg[32];
+    snprintf(msg,sizeof msg,"FACE RX %u",face<0?FACE_COUNT:(unsigned)face);
+    pc_log(msg);
+}
+
 static int receive(Packet *p)
 {
     if (p->type==2) {
@@ -617,6 +642,7 @@ static int receive(Packet *p)
         const char *id=field(j,"session_id");
         if (!*id || strlen(id)>=sizeof sid || strpbrk(id,"\"\\\r\n")) rc=-1;
         else {
+            ui_emotion=FACE_NEUTRAL;
             strcpy(sid,id);
             hold_clear(1);
             decoded_since_reset=0;
@@ -657,6 +683,11 @@ static int receive(Packet *p)
         else
 #endif
             ui_text(field(j,"text"));
+    } else if (!strcmp(type,"llm") && sid[0]) {
+        const char *source=field(j,"session_id");
+        if ((!*source || !strcmp(source,sid)) &&
+            (speaking || waiting_at || (listening && turn_stats.stt)))
+            accept_face(j,1);
     } else if (!strcmp(type,"tts") && sid[0]) {
         const char *source=field(j,"session_id");
         if (*source && strcmp(source,sid)) { cJSON_Delete(j); return 0; }
@@ -710,7 +741,10 @@ static int receive(Packet *p)
                     pc_log("TTS / DUAL AEC");
                 }
             } else {
+                /* Reopening the audio path is still the same reply. */
+                unsigned pending_face=ui_emotion;
                 stop_audio();
+                ui_emotion=pending_face;
                 gate=(Gate){0};
                 opus_decoder_ctl(dec,OPUS_RESET_STATE);
                 decoded_since_reset=0;
@@ -730,7 +764,9 @@ static int receive(Packet *p)
                     pc_log("TTS / DUAL AEC");
                 }
             }
+            if (!rc && speaking) accept_face(j,0);
         } else if (!strcmp(state,"sentence_start") && speaking) {
+            accept_face(j,0);
             /* Give the user time to compare the server transcript with
              * the question before replacing it with reply subtitles. */
             if (!stt_at || pc_now()-stt_at>=2300) ui_text(field(j,"text"));
@@ -1269,7 +1305,7 @@ static void worker(void *arg)
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 18");
+    pc_log("XZ / TURN 19");
     voice_health();
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();

@@ -8,6 +8,19 @@ PC2 uses both differential microphones on the A9.5 EVT R1 and both speakers on t
 
 These 320 × 320 previews use the device renderer with example values. The device interface is in Simplified Chinese.
 
+## TURN 19 · Expressions during replies
+
+![Ready, listening, thinking and six response expressions](../../assets/xz-turn19-faces.png)
+
+Press **F1** to start a conversation. Mint eyes indicate listening. The left and right meters show the respective microphone levels. A purple question mark indicates a pending reply. During playback the server can change the eyes, color and decorations. The side meters and jaw lights follow decoded audio peaks. A new turn, an interruption or closing the session clears the previous expression. The preview uses synthetic captions and readings.
+
+### Integration and diagnostics
+
+- The [XiaoZhi protocol](https://github.com/78/xiaozhi-esp32/blob/main/docs/websocket.md) supplies an `emotion` field in an `llm` message. For example, `{"type":"llm","emotion":"happy"}` gives the active reply gold smiling eyes. The client also accepts `emotion` on `tts` events named `start` or `sentence_start`.
+- A single supported emoji in `llm.text` can serve as a fallback. Transcripts and normal captions never drive the expression. A reply without an expression uses the default cyan eyes. The available tags depend on the server.
+- Serial diagnostics report `FACE RX n` on receipt and `FACE LCD n` after a changed expression reaches the display. Repeated tags can share one refresh. IDs 0, 1, 9 and 14 mean neutral, happy, surprised and relaxed. An unknown tag produces `RX 21` and selects neutral.
+- See the [tag table](../../firmware/xiaozhi_bk7258/emotion.h) for IDs 0–20 and [avatar.h](../../firmware/xiaozhi_bk7258/avatar.h) for the pixel art. Recreate the previews offline with the [host tests and preview script](../../firmware/xiaozhi_bk7258/README.md#windows-build).
+
 ## PC2.1 · F5 Bluetooth speaker
 
 ![Pairing](../../assets/xz-pc21-pair.png) ![Playback](../../assets/xz-pc21-playing.png)

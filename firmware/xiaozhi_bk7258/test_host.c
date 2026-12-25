@@ -276,15 +276,62 @@ static void missed_turn_test(void)
     puts("PASS missed recognition, one retry, no replay, reply deadline and transcript");
 }
 
+static void face_test(void)
+{
+    text_msg("{\"type\":\"hello\",\"session_id\":\"face-test\"}");
+    text_msg("{\"type\":\"llm\",\"emotion\":\"angry\"}");
+    assert(ui_emotion==FACE_NEUTRAL);
+    waiting_at=1;
+    text_msg("{\"type\":\"llm\",\"emotion\":\"happy\",\"text\":\"😀\"}");
+    assert(ui_emotion==FACE_HAPPY);
+    assert(!duplex_begin());
+    text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
+    assert(ui_emotion==FACE_HAPPY);
+    text_msg("{\"type\":\"llm\",\"session_id\":\"old\",\"emotion\":\"sad\"}");
+    assert(ui_emotion==FACE_HAPPY);
+    text_msg("{\"type\":\"llm\",\"text\":\"😎\"}");
+    assert(ui_emotion==FACE_COOL);
+    text_msg("{\"type\":\"llm\",\"text\":\"love\"}");
+    text_msg("{\"type\":\"llm\",\"text\":\"开心\"}");
+    text_msg("{\"type\":\"llm\",\"text\":\"😊 hello\"}");
+    text_msg("{\"type\":\"llm\",\"emotion\":12}");
+    assert(ui_emotion==FACE_COOL);
+    text_msg("{\"type\":\"tts\",\"state\":\"sentence_start\",\"emotion\":\"Angry\",\"text\":\"one\"}");
+    assert(ui_emotion==FACE_ANGRY && !strcmp(test_caption,"one"));
+    for (int i=0;i<FACE_COUNT;i++) {
+        char msg[96];
+        snprintf(msg,sizeof msg,"{\"type\":\"llm\",\"emotion\":\"%s\"}",face_names[i]);
+        text_msg(msg);
+        assert(ui_emotion==(unsigned)i && !strcmp(test_caption,"one"));
+    }
+    text_msg("{\"type\":\"llm\",\"emotion\":\"unknown\"}");
+    assert(ui_emotion==FACE_NEUTRAL);
+    text_msg("{\"type\":\"llm\",\"session_id\":\"face-test\",\"emotion\":\"love\"}");
+    assert(ui_emotion==FACE_LOVING);
+    offline();
+    assert(ui_emotion==FACE_NEUTRAL);
+    text_msg("{\"type\":\"hello\",\"session_id\":\"other\"}");
+    waiting_at=1;
+    text_msg("{\"type\":\"llm\",\"emotion\":\"laughing\"}");
+    text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
+    assert(speaking && ui_emotion==FACE_LAUGHING);
+    offline();
+    assert(ui_emotion==FACE_NEUTRAL);
+    puts("PASS expressions, caption isolation, stale session, invalid type and reset");
+}
+
 int main(void)
 {
     assert(!xz_aes_selftest());
+    face_test();
     text_msg("{\"type\":\"hello\",\"session_id\":\"s1\"}");
     text_msg("{\"type\":\"stt\",\"text\":\"你好小智\"}");
     assert(!strcmp(test_caption,"你好小智"));
     text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
     text_msg("{\"type\":\"tts\",\"state\":\"sentence_start\",\"text\":\"你好\"}");
     assert(!strcmp(test_caption,"你好"));
+    text_msg("{\"type\":\"llm\",\"emotion\":\"surprised\"}");
+    assert(ui_emotion==FACE_SURPRISED);
     /* A loud reply can pass the AEC voice threshold for several blocks,
      * including a syllable tail. It must not send an abort or open upload. */
     ui_volume=25;
@@ -310,7 +357,7 @@ int main(void)
     expect_zero=1;
     play(1);
     assert(listening && !speaking && muted && turn_stats.voiced==5 && !packets);
-    assert(valid==75 && probe_calls);
+    assert(valid==75 && probe_calls && ui_emotion==FACE_NEUTRAL);
     repair=0;
     prefix_next=frames-74;
     overlap=reference=0;
