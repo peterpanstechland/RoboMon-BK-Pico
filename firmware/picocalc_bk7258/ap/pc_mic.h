@@ -22,4 +22,8 @@ int pc_mic_open(void);
 int pc_mic_poll(int16_t *lr, size_t count);
 /* DMA backlog at the last successful poll, in stereo sample pairs. */
 unsigned pc_mic_pending_pairs(void);
+/* Preserve queued speech while catching up after a user interruption. */
+int pc_mic_poll_ordered(int16_t *lr, size_t count);
+/* Software discards since open, in complete 20 ms stereo blocks. */
+unsigned pc_mic_skipped_blocks(void);
 void pc_mic_close(void);

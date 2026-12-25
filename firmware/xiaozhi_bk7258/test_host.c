@@ -315,19 +315,24 @@ int main(void)
     prefix_next=frames-74;
     overlap=reference=0;
     ui_follow=1;
-    for (int i=0;i<60;i++) {
+    unsigned last_send=0;
+    for (unsigned i=0;i<100 && listening;i++) {
         if (i==9) {
             assert(packets==3 && valid==84 && !warmup);
             expect_zero=0;
-            prefix_left=135;
+            prefix_left=111; /* All 75 old blocks plus 720 ms of new input. */
         }
         if (i==18) assert(packets==6 && valid==84 && !paced);
         int old=packets;
         assert(!tick());
         assert(packets-old<=1);
+        if (packets>old) {
+            assert(i-last_send>=2);
+            last_send=i;
+        }
         assert(valid<PRE);
     }
-    assert(!prefix_left && !valid && packets==48);
+    assert(!prefix_left && !valid && packets==40);
     assert(!listening && waiting_at && order==3);
     offline();
     ui_follow=order=packets=seq=muted=0;
@@ -351,7 +356,7 @@ int main(void)
     text_msg("{\"type\":\"tts\",\"state\":\"stop\"}");
     assert(listening && live);
     voice=0;
-    for (int i=0;i<35;i++) assert(!tick());
+    for (int i=0;i<75 && listening;i++) assert(!tick());
     assert(order==3 && live && !listening);
     text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
     assert(live);

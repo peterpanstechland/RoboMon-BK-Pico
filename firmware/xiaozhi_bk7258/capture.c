@@ -18,17 +18,21 @@
 #include "double_talk.h"
 #include "audio_meter.h"
 static NearInput uplink;
-static unsigned worst_gap;
+static unsigned worst_gap, max_pairs, skip_base, first_ms, span_ms;
 
 void uplink_start(void)
 {
     near_start(&uplink);
-    worst_gap=0;
+    skip_base=pc_mic_skipped_blocks();
+    worst_gap=max_pairs=first_ms=span_ms=0;
 }
 
 void uplink_report(void)
 {
     char line[108];
+    snprintf(line,sizeof line,"ADC FIFO %u %u %u",max_pairs,
+             pc_mic_skipped_blocks()-skip_base,span_ms);
+    pc_log(line);
     snprintf(line,sizeof line,"INPUT %u %u %u %u %u %u %u %u",uplink.frames,
              uplink.chosen+1,uplink.strength[0],uplink.strength[1],uplink.peak,
              uplink.limited,uplink.floor,worst_gap);
@@ -197,9 +201,13 @@ static int capture_block(int16_t *dst, unsigned *level, int near_end)
     /* One 20 ms frame. A tight loop used to drain the ring in a few
      * milliseconds, so barge-in grace expired before any real speech
      * and the speaker was fed in a burst. */
-    if (pc_now() - last_frame < 20)
+    /* Only the interrupted turn still has an open, muted PWM stream.
+     * Let the DMA clock pace this case. A 25 ms Opus call can leave more
+     * than one frame available. Do not throw away the next consonant. */
+    bool ordered=tracking && near_end;
+    if (!ordered && pc_now() - last_frame < 20)
         return -1;
-    int rc = pc_mic_poll(mic, 2*N);
+    int rc = ordered ? pc_mic_poll_ordered(mic,2*N) : pc_mic_poll(mic,2*N);
     /* A ready block is always consumed. The old check discarded it once
      * 400 ms had passed since open, which is what F1 hit: the first poll
      * landed on that deadline and the screen became a network error. */
@@ -218,11 +226,17 @@ static int capture_block(int16_t *dst, unsigned *level, int near_end)
      * drops older samples when more than two blocks are already queued. */
     unsigned now = pc_now();
     if (near_end && uplink.frames && now-last_frame>worst_gap) worst_gap=now-last_frame;
-    last_frame = now - last_frame >= 40 ? now - 20 : last_frame + 20;
+    if (ordered) last_frame=now;
+    else last_frame = now - last_frame >= 40 ? now - 20 : last_frame + 20;
     /* The ADC ring and PWM timer run independently. Account for queued
      * stereo pairs before searching the acoustic lag. Never learn stale
      * audio after a DMA pause. Bluetooth and ordinary listening bypass it. */
     unsigned queued=pc_mic_pending_pairs();
+    if (near_end) {
+        if (queued>max_pairs) max_pairs=queued;
+        if (!uplink.frames) first_ms=now;
+        if (uplink.frames==49) span_ms=now-first_ms;
+    }
     onset=0;
     talk.support=0;
     fresh=tracking && !near_end && queued<=BLOCK;

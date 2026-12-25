@@ -30,7 +30,7 @@ extern void bk_webclient_set_timeout(int timeout_sec);
 enum { RX_ENTER_SPEAKER = 1 };
 #endif
 
-enum { MTU=1536, Q=96, LOOKBACK=75, GUARD=9, PRE=LOOKBACK+GUARD+1, HOLD_N=8, HOLD_CAP=1280 };
+enum { MTU=1536, Q=96, LOOKBACK=75, GUARD=9, PRE=LOOKBACK+GUARD+2, HOLD_N=8, HOLD_CAP=1280 };
 typedef struct { unsigned len,type; uint32_t seq; char data[MTU+1]; } Packet;
 typedef struct { char op[12],param[160],key[64]; } Command;
 static Packet *queue;
@@ -44,7 +44,7 @@ static char sid[96];
 /* Up to 1.5 s of mono pre-roll, plus 180 ms to let listen-start reach
  * the service before the first speech packet. Never block the ADC. */
 static uint8_t onset[PRE];
-static unsigned warmup, paced;
+static unsigned warmup, paced, catching_up;
 #ifdef XZ_TEST
 static int16_t history[PRE][N];
 #else
@@ -109,7 +109,7 @@ static void turn_begin(const char *phase)
     memset(&turn_stats, 0, sizeof turn_stats);
     turn_stats.turn = next;
     turn_stats.begin_ms = pc_now();
-    endpoint_left = warmup = paced = 0;
+    endpoint_left = warmup = paced = catching_up = 0;
     uplink_start();
     stt_at=0;
     played_packets=0;
@@ -200,7 +200,7 @@ static void stop_audio(void)
 #endif
     speaking=listening=heard=draining=primed=0;
     drain_at=0;
-    pos=total=valid=used=cursor=warmup=paced=0;
+    pos=total=valid=used=cursor=warmup=paced=catching_up=0;
 }
 #ifndef XZ_TEST
 /* The MQTT control connection outlives each audio channel. Only a user
@@ -312,6 +312,7 @@ static void select_prefix(void)
     /* Send the first 180 ms at normal Opus cadence. A 3x burst right
      * after abort puts the entire first word into a very short interval. */
     paced=9;
+    catching_up=1;
     unsigned strong=0,weak=0,near=0;
     for (unsigned i=valid;i;i--) {
         unsigned j=(cursor+PRE-i)%PRE;
@@ -346,7 +347,7 @@ static int send_queued(void)
 static int end_turn(int button)
 {
     static const int16_t zeros[N];
-    warmup=paced=0;
+    warmup=paced=catching_up=0;
     while (valid) if (send_queued()) return -1;
     while (used) if (encode(zeros)) return -1;
     /* Leave the mic open. Closing it here and opening it again for the
@@ -442,6 +443,11 @@ static int tick(void)
             if (encode(history[(cursor+PRE-valid)%PRE])) return -1;
             valid--;
             paced--;
+        } else if (catching_up) {
+            /* Reserve two slots for the next two inputs. Do not encode
+             * another 60 ms packet immediately after the paced prefix. */
+            if (!(turn_stats.captured & 1u) && send_queued()) return -1;
+            if (!valid) catching_up=0;
         } else if (send_queued()) return -1;
         if (turn_stats.captured == 50 || turn_stats.captured % 250 == 0)
             turn_report("LIVE");
@@ -452,9 +458,16 @@ static int tick(void)
          * or click finish a continuous turn before the next question. */
         unsigned quiet_blocks = ui_follow ? 60 : 35;
         unsigned max_ms = ui_follow ? 60000 : 15000;
-        if ((heard && (!ui_follow || turn_stats.voiced >= 5) &&
-             silence >= quiet_blocks) || pc_now()-started > max_ms)
-            return end_turn(0);
+        if (heard && (!ui_follow || turn_stats.voiced >= 5) && silence>=quiet_blocks) {
+            /* Never flush a large burst or truncate speech on automatic
+             * stop. Keep polling until all outstanding blocks are trailing
+             * silence and at least 700 ms of that silence has been sent. */
+            if (!catching_up || valid+35+used<=silence) {
+                if (catching_up) valid=0;
+                return end_turn(0);
+            }
+        }
+        if (pc_now()-started>max_ms) return end_turn(0);
     }
     return 0;
 }
@@ -1256,7 +1269,7 @@ static void worker(void *arg)
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 17");
+    pc_log("XZ / TURN 18");
     voice_health();
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();
