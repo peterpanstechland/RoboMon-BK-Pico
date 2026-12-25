@@ -4,6 +4,10 @@
 
 This page describes the board diagnostics. For Bluetooth media on the internal speakers, use [XiaoZhi PC2.1 with F5](xiaozhi.md). The applications share a Bluetooth name and use different audio outputs.
 
+**Board 2.5 · Audio R2**　[SDK guide (Chinese)](../../firmware/picocalc_bk7258/SDK.md) · [Mic probe map](../../firmware/picocalc_bk7258/MIC-Map.png) · [Bench notes (Chinese)](../../firmware/picocalc_bk7258/BENCH.md)
+
+After F8, E measures both mics, Z sends silence, K checks two bursts and 1 or 2 selects a channel for replay. See the [key and command table](picocalc/board.md).
+
 ## Start with a J9 tone
 
 Use the diagnostic app at 115200 8N1 without flow control. Send one line at a time. With power off connect one speaker between **J9.1 SPK_LOAD_P** and **J9.2 SPK_LOAD_N**. An 8 Ω, 1 W unit is a candidate for low-level tests. Both outputs are driven. Never ground either terminal or attach a grounded scope clip there. Use a suitable differential probe for output measurements.
@@ -12,7 +16,7 @@ Use the diagnostic app at 115200 8N1 without flow control. Send one line at a ti
 ap_cmd robo status
 ap_cmd robo led
 ap_cmd robo mic
-ap_cmd robo vol 8
+ap_cmd robo vol 4
 ap_cmd robo tone
 ~~~
 
@@ -23,7 +27,7 @@ Watch LED3. Speak near each port separately and compare both peak-to-peak readin
 ## Classic Bluetooth speaker
 
 1. Read `ap_cmd robo status`. If `A:OFF`, issue `ap_cmd robo audio` or F8 then A. Select **RoboMon Audio** within two minutes.
-2. Play a local clip. Raise phone media volume gradually. The board defaults to 8 on a 0–25 scale after reset. The first sample played music with `ap_cmd robo vol 22`. Start low on both controls.
+2. Play a local clip. Board 2.5 resets J9 volume to 6 on a 0–25 scale. Start with phone media volume low and raise it gradually.
 3. Read status again. `PAIR → LINK → PLAY` tracks pairing, connection and streaming. No packets suggests the phone audio route. Packets without decoded frames suggest SBC. With frames arriving inspect drops and PEAK, the highest absolute sample sent to I²S since the last query. Then check the amp and speaker.
 4. The [sink](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/picocalc_bk7258/ap/speaker.c) mixes stereo to mono. One peer is cached in RAM. Forget stale pairing on the phone after reset if necessary. Toggle the command again to turn the speaker off.
 

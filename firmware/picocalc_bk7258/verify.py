@@ -45,7 +45,7 @@ out=root/'out'
 out.mkdir(exist_ok=True)
 exe=out/'pc_test.exe'
 # Audio regression tests run without the SDK, the board or recorded media.
-for name in ('duty', 'voice'):
+for name in ('duty', 'voice', 'audio'):
     binary = out / (name + '_test.exe')
     subprocess.run([args.cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
                     '-Iap', f'tests/test_{name}.c', '-o', str(binary)],

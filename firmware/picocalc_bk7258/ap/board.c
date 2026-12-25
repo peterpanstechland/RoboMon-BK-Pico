@@ -15,7 +15,7 @@ static const char *const charger[]={"LATCH","FAULT","CHG","IDLE"};
 static const char *const network[]={"OFF","JOIN","UP","FAIL"};
 static const char *const audio[]={"OFF","PAIR","LINK","PLAY","ERR"};
 static const char *const bluetooth[]={"OFF","INIT","ADV","LINK","ERR"};
-typedef struct { char op[12],ssid[33],key[64]; } request;
+typedef struct { char op,ssid[33],key[64]; } request;
 static void erase(request *msg)
 {
     volatile unsigned char *p=(volatile unsigned char *)msg;
@@ -62,12 +62,24 @@ void rm_test(char op,char *buf,size_t n)
 {
     int e=0;
     switch (op) {
+    case 'h': pc_health(buf,n); return;
     case 'l': rm_led(!light); snprintf(buf,n,"LED / %s",light?"ON":"OFF"); return;
+    case '+': case '-': {
+        unsigned v=rm_get_volume();
+        if (op=='+' && v<25) rm_volume(v+1);
+        if (op=='-' && v) rm_volume(v-1);
+        snprintf(buf,n,"J9 VOL %u / 25",rm_get_volume());
+        return;
+    }
+    case 'e': case 'k': case 'z': case 'r': case '1': case '2': case 'u': case 'i':
     case 'm': case 't':
         if (!pins || (rm_speaker_state() && rm_speaker_state()!=4)) {
             snprintf(buf,n,"AUDIO BUSY / CHECK"); return;
         }
-        if (op=='m') {
+        if (op!='m' && op!='t') {
+            e=rm_diagnostic(op,buf,n);
+            if (!e) return;
+        } else if (op=='m') {
             unsigned peak[2];
             e=rm_mic(peak);
             if (!e) {snprintf(buf,n,"MIC %u / %u PP",peak[0],peak[1]); return;}
@@ -90,16 +102,23 @@ static void cli(char *out,int size,int argc,char **argv)
 {
     (void)out; (void)size;
     request m={0};
-    static const char *const cmds[]={"status","led","mic","tone","ble","audio","scan","leave","join","vol"};
-    unsigned i=0;
-    if (argc>=2) for (;i<10 && strcmp(argv[1],cmds[i]);i++);
-    if (argc<2 || i>=10 || (i<8 && argc!=2) ||
-        (i==8 && (argc<3 || argc>4 || strlen(argv[2])>32 || (argc==4 && strlen(argv[3])>63))) ||
-        (i==9 && (argc!=3 || strlen(argv[2])>2 || strspn(argv[2],"0123456789")!=strlen(argv[2])))) {
-        pc_log("robo status|led|mic|tone|ble|audio|scan|leave|join SSID [KEY]|vol 0-25");
+    static const struct { const char *name; char op; } commands[]={
+        {"status",'?'},{"health",'h'},{"led",'l'},{"mic",'m'},{"tone",'t'},{"ble",'b'},{"audio",'a'},
+        {"scan",'s'},{"leave",'d'},{"join",'j'},{"vol",'v'},{"gain",'g'},{"pga",'p'},
+        {"sync",'y'},{"levels",'e'},{"probe",'k'},{"zero",'z'},{"record",'r'},
+        {"mic1",'1'},{"mic2",'2'},{"raw1",'u'},{"raw2",'i'},{"stop",'x'}
+    };
+    if (argc>=2) for (unsigned i=0;i<sizeof commands/sizeof commands[0];i++)
+        if (!strcmp(argv[1],commands[i].name)) { m.op=commands[i].op; break; }
+    if (!m.op || (m.op=='j' ? (argc<3 || argc>4 || !*argv[2] || strlen(argv[2])>32 ||
+                               (argc==4 && strlen(argv[3])>63)) :
+        strchr("vgpy",m.op) ? (argc!=3 || !*argv[2] || strlen(argv[2])>2 ||
+                                strspn(argv[2],"0123456789")!=strlen(argv[2])) : argc!=2)) {
+        pc_log("robo status|health|mic|levels|tone|zero|probe|record|mic1|mic2|raw1|raw2|stop");
+        pc_log("robo vol 0-25|gain 0-63|pga 0-15|sync 0-1|led|ble|audio|scan|leave|join SSID [KEY]");
         return;
     }
-    m.op[0]="?lmtbasdjv"[i];
+    if (m.op=='x') { rm_cancel(); return; }
     if (argc>=3) strcpy(m.ssid,argv[2]);
     if (argc==4) strcpy(m.key,argv[3]);
     if (rtos_push_to_queue(&requests,&m,0)!=BK_OK) pc_log("BOARD / BUSY");
@@ -108,6 +127,7 @@ static void cli(char *out,int size,int argc,char **argv)
 void rm_init(void)
 {
     static const struct cli_command command={"robo","RoboMon board and radio tests",cli};
+    rm_volume(6);
     pins=rm_pin_setup()==PC_OK;
     if (pins) {
         rm_led(true); pc_ms(90); rm_led(false);
@@ -117,7 +137,7 @@ void rm_init(void)
     rm_radio_init(); rm_ble_init(); rm_speaker_init();
     if (rtos_init_queue(&requests,"rm_cli",sizeof(request),3) || cli_register_command(&command))
         pc_log("BOARD / CLI FAILED");
-    else pc_log("ROBOMON / EVT R1 / BOARD 2.4 / ap_cmd robo status");
+    else pc_log("ROBOMON / EVT R1 / BOARD 2.5 / AUDIO R2 / ap_cmd robo status");
 }
 void rm_poll(void)
 {
@@ -127,19 +147,22 @@ void rm_poll(void)
     request m;
     if (!requests || rtos_pop_from_queue(&requests,&m,0)!=BK_OK) return;
     char buf[64];
-    if (m.op[0]=='?') {
+    if (m.op=='?') {
+        pc_log("BOARD 2.5 / EVT R1");
+        pc_log("AUDIO R2 / HEALTH + DUAL ADC");
+        rm_settings(buf,sizeof buf); pc_log(buf);
         rm_power(buf,sizeof buf); pc_log(buf);
         rm_summary(buf,sizeof buf); pc_log(buf);
         snprintf(buf,sizeof buf,"LED %u / FLAGS %02X / APS %d",(unsigned)light,(unsigned)flags,rm_ap_count());
         rm_speaker_stats();
-    } else if (m.op[0]=='j') {
+    } else if (m.op=='j') {
         snprintf(buf,sizeof buf,"WIFI / JOIN RC %d",rm_join(m.ssid,m.key));
-    } else if (m.op[0]=='v') {
+    } else if (strchr("vgpy",m.op)) {
         unsigned v=0;
         for (char *p=m.ssid;*p;p++) v=v*10+*p-'0';
-        if (v<=25) { rm_volume(v); snprintf(buf,sizeof buf,"VOLUME %u",v); }
-        else snprintf(buf,sizeof buf,"VOLUME / RANGE 0-25");
-    } else rm_test(m.op[0],buf,sizeof buf);
+        if (rm_config(m.op,v)) snprintf(buf,sizeof buf,"RANGE ERROR");
+        else rm_settings(buf,sizeof buf);
+    } else rm_test(m.op,buf,sizeof buf);
     erase(&m);
     pc_log(buf);
 }

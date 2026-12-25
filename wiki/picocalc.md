@@ -4,6 +4,8 @@
 
 **RoboMon BK Pico A9.5 EVT R1 × ClockworkPi PicoCalc V2.0**
 
+[Board 2.5 自检](picocalc/board.md) · [双麦测点图](../firmware/picocalc_bk7258/MIC-Map.png) · [SDK 手册](../firmware/picocalc_bk7258/SDK.md) · [换麦前后记录](../firmware/picocalc_bk7258/BENCH.md)
+
 只想让整机发声？从 [构建内置喇叭示例](picocalc/start.md) 开始。屏幕出现 `SPK 1.3` 后，按 S 检查静音，P 试左右，V 回听两路麦克风。**无需外接 J9**。如果要读 BAT、测 SD 或无线，使用默认 `board` 自检程序。安装和拆卸前先断电。
 
 [驱动源码](https://github.com/peterpanstechland/RoboMon-BK-Pico/tree/main/firmware/picocalc_bk7258) · [内置喇叭示例](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/picocalc_bk7258/examples/speaker/speaker_demo.c) · [40 针引脚表](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/hardware/Pinout.csv)
@@ -53,4 +55,4 @@
 
 STM32 从地址 `0x1F`，由 P35/P36 软件开漏 I²C 驱动。写寄存器后 **STOP，等待 16 ms，再单独读两字节**。`0x01` 读 BIOS，`0x09` 读状态与键码，状态 0/1/2/3 对应空闲、按下、按住、释放。`0x0B` 读底板电量，第二字节低 7 位为百分比，最高位为充电标志。背光写命令为 `0x85` 和 `0x8A`。异常应答丢弃，避免误按。
 
-左侧 SW501 是双联模拟电位器，位于底板 GP26/27 的声音路径。原线束没有提供 A/B 相计数，也没有经键盘接口上报位置。小智 PC2 的 V/B 控制底板数字音量。J9 请用自检应用串口音量命令。
+左侧 SW501 是双联模拟电位器，位于底板 GP26/27 的声音路径。原线束没有提供 A/B 相计数，也没有经键盘接口上报位置。小智 PC2 的 V/B 控制底板数字音量。自检的 F8 页用 V/B 调 J9 音量。

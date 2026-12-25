@@ -18,6 +18,12 @@
 
 原厂底板可直接使用内置喇叭和音量轮。选择 [speaker 示例](firmware/picocalc_bk7258/examples/speaker/speaker_demo.c)，按 P 试左右、V 回听双麦。默认 board 自检应用另有屏幕、按键、背光、两套电池状态、存储、串口和无线测试。
 
+## Board 2.5 · Audio R2
+
+[板级自检手册](firmware/picocalc_bk7258/SDK.md) · [双麦测点图](firmware/picocalc_bk7258/MIC-Map.png) · [首件数据与换麦结果](firmware/picocalc_bk7258/BENCH.md) · [English quick start](wiki/en/picocalc/board.md)
+
+`board` 自检按 F8，H 检查底板，E 测双麦，Z 检查功放静音，K 比较短音响应，1 和 2 分路回听。自检使用 J9。已装小智 PC2.1 的整机用 F2 和内置喇叭即可回听。
+
 ## 从这里开始 · Start here
 
 - [01 · 首次上电和硬件](wiki/hardware.md) · [Hardware and first power](wiki/en/hardware.md)

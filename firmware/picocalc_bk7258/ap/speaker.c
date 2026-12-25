@@ -23,6 +23,25 @@ static bk_bt_linkkey_storage_t bond;
 static bool bonded;
 static uint32_t opened;
 static sbcdecodercontext_t decoder;
+/* Retry only on the J9 DMA path. XiaoZhi already waits for its PWM queue
+ * and consumes the resampler input on each call. Never replay a partial write
+ * or pass data from a previous Bluetooth session to the new one. */
+static bool send_frame(unsigned session)
+{
+    uint32_t start = pc_now();
+    while (allowed && streaming && generation == session) {
+        unsigned sent = rm_stream_push((const int16_t *)decoder.pcm_sample,
+                                       decoder.pcm_length, decoder.channel_number);
+        if (sent || pc_now() - start >= 6) return sent == decoder.pcm_length;
+#ifdef XZ_BT
+        return false;
+#else
+        pc_ms(1);
+#endif
+    }
+    return false;
+}
+
 static void media(const uint8_t *buf,uint16_t len)
 {
     if (!allowed || !streaming || !buf || !queue) return;
@@ -75,8 +94,7 @@ static void decode(void *arg)
             int result=bk_sbc_decoder_frame_decode(&decoder,msg.data+off,len);
             off+=len;
             if (result<0 || !decoder.pcm_length || decoder.pcm_length>128 ||
-                !rm_stream_push((const int16_t *)decoder.pcm_sample,decoder.pcm_length,
-                                decoder.channel_number)) {loss++;continue;}
+                !send_frame(msg.generation)) {loss++;continue;}
             frames++;
         }
     }

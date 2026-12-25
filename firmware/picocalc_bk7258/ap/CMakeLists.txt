@@ -1,6 +1,6 @@
 armino_component_register(
     SRCS "bk_port.c" "picocalc.c" "storage.c" "demo.c" "board.c" "audio.c" "radio.c" "ble.c" "speaker.c"
-         "bench.c"
+         "bench.c" "diagnostic.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES bk_init bk_cli
 )

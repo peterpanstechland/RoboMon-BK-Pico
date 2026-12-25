@@ -4,6 +4,10 @@
 
 以下命令适用于 board 自检版。需要手机通过 PicoCalc 内置喇叭播放时，请用[小智 PC2.1 的 F5 音箱模式](xiaozhi.md)。这两个应用的设备名相同，音频出口不同。
 
+**Board 2.5 · Audio R2**　[自检手册](../firmware/picocalc_bk7258/SDK.md) · [双麦测点图](../firmware/picocalc_bk7258/MIC-Map.png) · [首件记录](../firmware/picocalc_bk7258/BENCH.md)
+
+按 F8 后，E 测双麦电平，Z 送数字零，K 对比两声短音，1 和 2 分路回听。详见[按键与串口命令](picocalc/board.md)。
+
 ## 先让 J9 发声
 
 用板级自检程序，串口 115200 8N1，无流控，每次发送一行。断电将同一只喇叭的两根线分别接 **J9.1 SPK_LOAD_P** 和 **J9.2 SPK_LOAD_N**。可从 8 Ω、1 W 候选单元和低音量开始验证。两端都是桥接输出，任何一端都不能接地或接普通示波器地夹。需要测差分输出时使用合适的差分探头。
@@ -12,7 +16,7 @@
 ap_cmd robo status
 ap_cmd robo led
 ap_cmd robo mic
-ap_cmd robo vol 8
+ap_cmd robo vol 4
 ap_cmd robo tone
 ~~~
 
@@ -23,7 +27,7 @@ ap_cmd robo tone
 ## 经典蓝牙音箱
 
 1. 查询 `ap_cmd robo status`。若 `A:OFF`，发送 `ap_cmd robo audio` 或在 F8 页按 A。两分钟内在手机选 **RoboMon Audio**。
-2. 播放一段本地声音，手机媒体音量从低逐渐增加。板端默认 8，范围 0–25，重启还原。首件试听时调到 `ap_cmd robo vol 22` 后确认能听到音乐。避免一开始同时拉高两端音量。
+2. 播放一段本地声音。Board 2.5 的 J9 音量默认 6，范围 0–25，重启还原。先把手机媒体音量调低，再慢慢调高。
 3. 再看状态。`PAIR → LINK → PLAY` 对应配对、已连、播放。包数不动时查手机输出路由，包数增加而解码帧不增时查 SBC，帧在增就看丢帧和 PEAK。PEAK 表示上一次查询以来软件送往 I²S 的采样绝对值峰值。最后检查功放和喇叭。
 4. [接收端](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/picocalc_bk7258/ap/speaker.c) 把左右声道混成单声道。配对信息只在内存中留一个对端。重启后如无法重连，可先在手机忽略旧设备。再发一次音箱命令可关闭。
 

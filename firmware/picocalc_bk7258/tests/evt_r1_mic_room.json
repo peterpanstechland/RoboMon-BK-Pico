@@ -1,0 +1,92 @@
+[
+  {
+    "command": "levels",
+    "vol": 25,
+    "adc": 45,
+    "pga": 0,
+    "sync": 0,
+    "frames": 150,
+    "ms": 3209,
+    "high": 612,
+    "ch1": {
+      "rms": 1,
+      "peak": 7,
+      "dc": 2,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 150,
+      "p20": 1,
+      "p95": 1
+    },
+    "ch2": {
+      "rms": 9,
+      "peak": 236,
+      "dc": -3,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 4,
+      "p20": 5,
+      "p95": 15
+    }
+  },
+  {
+    "command": "levels",
+    "vol": 25,
+    "adc": 45,
+    "pga": 0,
+    "sync": 0,
+    "frames": 150,
+    "ms": 3209,
+    "high": 610,
+    "ch1": {
+      "rms": 1,
+      "peak": 15,
+      "dc": 2,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 150,
+      "p20": 1,
+      "p95": 1
+    },
+    "ch2": {
+      "rms": 21,
+      "peak": 425,
+      "dc": -3,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 1,
+      "p20": 6,
+      "p95": 41
+    }
+  },
+  {
+    "command": "levels",
+    "vol": 25,
+    "adc": 45,
+    "pga": 0,
+    "sync": 0,
+    "frames": 150,
+    "ms": 3210,
+    "high": 611,
+    "ch1": {
+      "rms": 1,
+      "peak": 7,
+      "dc": 2,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 150,
+      "p20": 1,
+      "p95": 1
+    },
+    "ch2": {
+      "rms": 12,
+      "peak": 226,
+      "dc": -3,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 0,
+      "p20": 6,
+      "p95": 27
+    }
+  }
+]

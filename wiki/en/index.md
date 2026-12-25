@@ -4,6 +4,8 @@
 
 **RoboMon BK Pico · A9.5 EVT R1** combines a BK7258 module, two microphones, a digital amplifier and a single-cell power path on a 21 × 72 mm board. Two rows of holes follow the Pico header positions. Plug it into a ClockworkPi PicoCalc to reuse the factory keyboard and 320 × 320 panel. The speaker example uses the built-in pair and volume wheel. J9 is available for an external speaker.
 
+[Board 2.5 diagnostics](picocalc/board.md) · [Probe map](../../firmware/picocalc_bk7258/MIC-Map.png) · [SDK guide (Chinese)](../../firmware/picocalc_bk7258/SDK.md) · [Bench notes (Chinese)](../../firmware/picocalc_bk7258/BENCH.md)
+
 **[PicoCalc drivers](picocalc.md)** · [Quick start](picocalc/start.md) · [Display](picocalc/display.md) · [Keys](picocalc/keyboard.md) · [Battery](picocalc/battery.md) · [Speakers](picocalc/speakers.md) · [Mics](picocalc/microphones.md)
 
 ![Offline home screen](../../assets/xz-pc2-home.png) ![Settings example](../../assets/xz-pc2-settings.png)

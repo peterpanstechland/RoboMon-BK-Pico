@@ -1,0 +1,1024 @@
+{
+  "build": "Board 2.5 Audio R2",
+  "ap_sha256": "b55ecd4f950d809b626a017ec21662dbc9ee113712105ed615d19284b99911a8",
+  "results": [
+    {
+      "command": "health",
+      "lcd": 1,
+      "kbd_rc": 0,
+      "battery_rc": 0,
+      "battery": 98,
+      "psram": 1,
+      "sd_rc": -7,
+      "ram_rc": 0,
+      "bios": "16",
+      "id": "0D5D"
+    },
+    {
+      "command": "levels",
+      "vol": 4,
+      "adc": 45,
+      "pga": 0,
+      "sync": 0,
+      "frames": 150,
+      "ms": 3208,
+      "high": 388,
+      "ch1": {
+        "rms": 1,
+        "peak": 8,
+        "dc": 2,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 150,
+        "p20": 1,
+        "p95": 1
+      },
+      "ch2": {
+        "rms": 9,
+        "peak": 42,
+        "dc": -3,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 0,
+        "p20": 7,
+        "p95": 13
+      }
+    },
+    {
+      "command": "zero",
+      "vol": 4,
+      "adc": 45,
+      "pga": 0,
+      "sync": 0,
+      "frames": 150,
+      "ms": 3214,
+      "high": 389,
+      "ch1": {
+        "rms": 1,
+        "peak": 7,
+        "dc": 2,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 150,
+        "p20": 1,
+        "p95": 1
+      },
+      "ch2": {
+        "rms": 12,
+        "peak": 55,
+        "dc": -3,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 0,
+        "p20": 10,
+        "p95": 15
+      },
+      "peak": 0
+    },
+    {
+      "command": "tone",
+      "frames": 10320,
+      "ms": 681,
+      "peak": 819
+    },
+    {
+      "command": "probe",
+      "vol": 4,
+      "adc": 45,
+      "pga": 0,
+      "sync": 0,
+      "frames": 150,
+      "ms": 3214,
+      "high": 391,
+      "ch1": {
+        "rms": 2,
+        "peak": 13,
+        "dc": 2,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 128,
+        "p20": 1,
+        "p95": 5,
+        "bin": [
+          0,
+          7,
+          7,
+          0
+        ]
+      },
+      "ch2": {
+        "rms": 84,
+        "peak": 325,
+        "dc": -3,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 0,
+        "p20": 6,
+        "p95": 217,
+        "bin": [
+          1,
+          305,
+          306,
+          1
+        ]
+      },
+      "peak": 819
+    },
+    {
+      "command": "record",
+      "vol": 0,
+      "adc": 45,
+      "pga": 0,
+      "sync": 0,
+      "frames": 150,
+      "ms": 3210,
+      "high": 392,
+      "ch1": {
+        "rms": 1,
+        "peak": 8,
+        "dc": 2,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 150,
+        "p20": 1,
+        "p95": 1
+      },
+      "ch2": {
+        "rms": 7,
+        "peak": 34,
+        "dc": -3,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 1,
+        "p20": 5,
+        "p95": 10
+      },
+      "selected": 2,
+      "q8": 256,
+      "tx_ms": 3044,
+      "peak": 0
+    },
+    {
+      "command": "mic1",
+      "vol": 0,
+      "adc": 45,
+      "pga": 0,
+      "sync": 0,
+      "frames": 150,
+      "ms": 3209,
+      "high": 391,
+      "ch1": {
+        "rms": 1,
+        "peak": 8,
+        "dc": 2,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 150,
+        "p20": 1,
+        "p95": 1
+      },
+      "ch2": {
+        "rms": 7,
+        "peak": 35,
+        "dc": -3,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 1,
+        "p20": 5,
+        "p95": 9
+      },
+      "selected": 1,
+      "q8": 256,
+      "tx_ms": 3046,
+      "peak": 0
+    },
+    {
+      "command": "mic2",
+      "vol": 0,
+      "adc": 45,
+      "pga": 0,
+      "sync": 0,
+      "frames": 150,
+      "ms": 3213,
+      "high": 393,
+      "ch1": {
+        "rms": 1,
+        "peak": 8,
+        "dc": 2,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 150,
+        "p20": 0,
+        "p95": 1
+      },
+      "ch2": {
+        "rms": 7,
+        "peak": 37,
+        "dc": -3,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 0,
+        "p20": 5,
+        "p95": 9
+      },
+      "selected": 2,
+      "q8": 256,
+      "tx_ms": 3046,
+      "peak": 0
+    },
+    {
+      "command": "raw1",
+      "vol": 0,
+      "adc": 45,
+      "pga": 0,
+      "sync": 0,
+      "frames": 150,
+      "ms": 3213,
+      "high": 392,
+      "ch1": {
+        "rms": 1,
+        "peak": 7,
+        "dc": 2,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 150,
+        "p20": 1,
+        "p95": 1
+      },
+      "ch2": {
+        "rms": 9,
+        "peak": 43,
+        "dc": -3,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 0,
+        "p20": 7,
+        "p95": 11
+      },
+      "selected": 1,
+      "q8": 256,
+      "tx_ms": 3046,
+      "peak": 0
+    },
+    {
+      "command": "raw2",
+      "vol": 0,
+      "adc": 45,
+      "pga": 0,
+      "sync": 0,
+      "frames": 150,
+      "ms": 3209,
+      "high": 391,
+      "ch1": {
+        "rms": 1,
+        "peak": 8,
+        "dc": 2,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 150,
+        "p20": 1,
+        "p95": 1
+      },
+      "ch2": {
+        "rms": 8,
+        "peak": 41,
+        "dc": -3,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 0,
+        "p20": 7,
+        "p95": 11
+      },
+      "selected": 2,
+      "q8": 256,
+      "tx_ms": 3049,
+      "peak": 0
+    },
+    {
+      "command": "probe",
+      "vol": 2,
+      "adc": 45,
+      "pga": 0,
+      "sync": 0,
+      "frames": 150,
+      "ms": 3214,
+      "high": 394,
+      "ch1": {
+        "rms": 1,
+        "peak": 8,
+        "dc": 2,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 150,
+        "p20": 1,
+        "p95": 2,
+        "bin": [
+          0,
+          3,
+          3,
+          0
+        ]
+      },
+      "ch2": {
+        "rms": 42,
+        "peak": 178,
+        "dc": -3,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 0,
+        "p20": 7,
+        "p95": 106,
+        "bin": [
+          2,
+          148,
+          148,
+          2
+        ]
+      },
+      "peak": 409
+    },
+    {
+      "command": "probe",
+      "vol": 6,
+      "adc": 45,
+      "pga": 0,
+      "sync": 0,
+      "frames": 150,
+      "ms": 3210,
+      "high": 397,
+      "ch1": {
+        "rms": 3,
+        "peak": 17,
+        "dc": 2,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 126,
+        "p20": 1,
+        "p95": 8,
+        "bin": [
+          0,
+          12,
+          11,
+          0
+        ]
+      },
+      "ch2": {
+        "rms": 127,
+        "peak": 492,
+        "dc": -3,
+        "clip": 0,
+        "flat": 0,
+        "quiet": 0,
+        "p20": 8,
+        "p95": 324,
+        "bin": [
+          3,
+          459,
+          456,
+          1
+        ]
+      },
+      "peak": 1228
+    }
+  ],
+  "prior_candidate_only": {
+    "run1": [
+      {
+        "command": "levels",
+        "vol": 4,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3209,
+        "high": 397,
+        "ch1": {
+          "rms": 1,
+          "peak": 18,
+          "dc": 1,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 148,
+          "p20": 1,
+          "p95": 2
+        },
+        "ch2": {
+          "rms": 35,
+          "peak": 765,
+          "dc": -3,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 8,
+          "p95": 51
+        }
+      },
+      {
+        "command": "zero",
+        "vol": 4,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3210,
+        "high": 393,
+        "ch1": {
+          "rms": 1,
+          "peak": 8,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 150,
+          "p20": 1,
+          "p95": 1
+        },
+        "ch2": {
+          "rms": 8,
+          "peak": 130,
+          "dc": -4,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 6,
+          "p95": 11
+        },
+        "peak": 0
+      },
+      {
+        "command": "tone",
+        "frames": 10320,
+        "ms": 682,
+        "peak": 819
+      },
+      {
+        "command": "probe",
+        "vol": 4,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3210,
+        "high": 393,
+        "ch1": {
+          "rms": 2,
+          "peak": 14,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 128,
+          "p20": 1,
+          "p95": 5,
+          "bin": [
+            0,
+            7,
+            7,
+            0
+          ]
+        },
+        "ch2": {
+          "rms": 84,
+          "peak": 333,
+          "dc": -3,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 6,
+          "p95": 215,
+          "bin": [
+            0,
+            304,
+            303,
+            0
+          ]
+        },
+        "peak": 819
+      }
+    ],
+    "sync": [
+      {
+        "command": "probe",
+        "vol": 4,
+        "adc": 45,
+        "pga": 0,
+        "sync": 1,
+        "frames": 150,
+        "ms": 3214,
+        "high": 392,
+        "ch1": {
+          "rms": 2,
+          "peak": 12,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 128,
+          "p20": 1,
+          "p95": 5,
+          "bin": [
+            0,
+            7,
+            7,
+            0
+          ]
+        },
+        "ch2": {
+          "rms": 84,
+          "peak": 328,
+          "dc": -3,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 3,
+          "p20": 5,
+          "p95": 216,
+          "bin": [
+            1,
+            305,
+            307,
+            0
+          ]
+        },
+        "peak": 819
+      },
+      {
+        "command": "probe",
+        "vol": 4,
+        "adc": 45,
+        "pga": 0,
+        "sync": 1,
+        "frames": 150,
+        "ms": 3210,
+        "high": 392,
+        "ch1": {
+          "rms": 2,
+          "peak": 13,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 128,
+          "p20": 1,
+          "p95": 5,
+          "bin": [
+            0,
+            7,
+            7,
+            0
+          ]
+        },
+        "ch2": {
+          "rms": 84,
+          "peak": 325,
+          "dc": -4,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 5,
+          "p95": 215,
+          "bin": [
+            0,
+            304,
+            302,
+            0
+          ]
+        },
+        "peak": 819
+      },
+      {
+        "command": "probe",
+        "vol": 4,
+        "adc": 45,
+        "pga": 0,
+        "sync": 1,
+        "frames": 150,
+        "ms": 3214,
+        "high": 392,
+        "ch1": {
+          "rms": 2,
+          "peak": 14,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 128,
+          "p20": 1,
+          "p95": 5,
+          "bin": [
+            0,
+            7,
+            7,
+            0
+          ]
+        },
+        "ch2": {
+          "rms": 84,
+          "peak": 462,
+          "dc": -4,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 5,
+          "p95": 215,
+          "bin": [
+            0,
+            302,
+            305,
+            0
+          ]
+        },
+        "peak": 819
+      }
+    ],
+    "pga4": [
+      {
+        "command": "levels",
+        "vol": 4,
+        "adc": 45,
+        "pga": 4,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3213,
+        "high": 392,
+        "ch1": {
+          "rms": 283,
+          "peak": 857,
+          "dc": -88,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 272,
+          "p95": 301
+        },
+        "ch2": {
+          "rms": 136,
+          "peak": 517,
+          "dc": -77,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 121,
+          "p95": 161
+        }
+      },
+      {
+        "command": "probe",
+        "vol": 4,
+        "adc": 45,
+        "pga": 4,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3214,
+        "high": 392,
+        "ch1": {
+          "rms": 6,
+          "peak": 31,
+          "dc": 11,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 122,
+          "p20": 2,
+          "p95": 14,
+          "bin": [
+            0,
+            20,
+            20,
+            0
+          ]
+        },
+        "ch2": {
+          "rms": 160,
+          "peak": 852,
+          "dc": -79,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 118,
+          "p95": 264,
+          "bin": [
+            13,
+            291,
+            325,
+            15
+          ]
+        },
+        "peak": 819
+      },
+      {
+        "command": "zero",
+        "vol": 4,
+        "adc": 45,
+        "pga": 4,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3211,
+        "high": 392,
+        "ch1": {
+          "rms": 254,
+          "peak": 773,
+          "dc": -91,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 244,
+          "p95": 276
+        },
+        "ch2": {
+          "rms": 145,
+          "peak": 651,
+          "dc": -80,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 135,
+          "p95": 163
+        },
+        "peak": 0
+      }
+    ],
+    "idle": [
+      {
+        "command": "levels",
+        "vol": 0,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3213,
+        "high": 396,
+        "ch1": {
+          "rms": 1,
+          "peak": 10,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 150,
+          "p20": 1,
+          "p95": 1
+        },
+        "ch2": {
+          "rms": 22,
+          "peak": 541,
+          "dc": -3,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 8,
+          "p95": 42
+        }
+      },
+      {
+        "command": "zero",
+        "vol": 0,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3211,
+        "high": 393,
+        "ch1": {
+          "rms": 1,
+          "peak": 8,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 150,
+          "p20": 1,
+          "p95": 1
+        },
+        "ch2": {
+          "rms": 12,
+          "peak": 157,
+          "dc": -3,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 2,
+          "p20": 6,
+          "p95": 27
+        },
+        "peak": 0
+      },
+      {
+        "command": "levels",
+        "vol": 0,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3209,
+        "high": 389,
+        "ch1": {
+          "rms": 1,
+          "peak": 8,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 150,
+          "p20": 1,
+          "p95": 1
+        },
+        "ch2": {
+          "rms": 10,
+          "peak": 141,
+          "dc": -4,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 6,
+          "p95": 20
+        }
+      },
+      {
+        "command": "zero",
+        "vol": 0,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3210,
+        "high": 392,
+        "ch1": {
+          "rms": 1,
+          "peak": 8,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 150,
+          "p20": 1,
+          "p95": 1
+        },
+        "ch2": {
+          "rms": 12,
+          "peak": 206,
+          "dc": -4,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 2,
+          "p20": 6,
+          "p95": 23
+        },
+        "peak": 0
+      },
+      {
+        "command": "levels",
+        "vol": 0,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3209,
+        "high": 390,
+        "ch1": {
+          "rms": 1,
+          "peak": 9,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 150,
+          "p20": 1,
+          "p95": 1
+        },
+        "ch2": {
+          "rms": 11,
+          "peak": 312,
+          "dc": -4,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 6,
+          "p95": 22
+        }
+      },
+      {
+        "command": "zero",
+        "vol": 0,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3210,
+        "high": 393,
+        "ch1": {
+          "rms": 1,
+          "peak": 9,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 150,
+          "p20": 1,
+          "p95": 1
+        },
+        "ch2": {
+          "rms": 11,
+          "peak": 277,
+          "dc": -4,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 6,
+          "p95": 18
+        },
+        "peak": 0
+      }
+    ],
+    "replay": [
+      {
+        "command": "record",
+        "vol": 0,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3209,
+        "high": 393,
+        "ch1": {
+          "rms": 1,
+          "peak": 8,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 150,
+          "p20": 1,
+          "p95": 1
+        },
+        "ch2": {
+          "rms": 16,
+          "peak": 441,
+          "dc": -3,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 0,
+          "p20": 9,
+          "p95": 25
+        },
+        "selected": 2,
+        "q8": 8192,
+        "tx_ms": 3045,
+        "peak": 0
+      },
+      {
+        "command": "mic1",
+        "vol": 0,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3209,
+        "high": 387,
+        "ch1": {
+          "rms": 1,
+          "peak": 9,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 150,
+          "p20": 1,
+          "p95": 1
+        },
+        "ch2": {
+          "rms": 16,
+          "peak": 291,
+          "dc": -3,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 1,
+          "p20": 7,
+          "p95": 33
+        },
+        "selected": 1,
+        "q8": 256,
+        "tx_ms": 3050,
+        "peak": 0
+      },
+      {
+        "command": "mic2",
+        "vol": 0,
+        "adc": 45,
+        "pga": 0,
+        "sync": 0,
+        "frames": 150,
+        "ms": 3209,
+        "high": 393,
+        "ch1": {
+          "rms": 1,
+          "peak": 9,
+          "dc": 2,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 150,
+          "p20": 1,
+          "p95": 1
+        },
+        "ch2": {
+          "rms": 12,
+          "peak": 189,
+          "dc": -3,
+          "clip": 0,
+          "flat": 0,
+          "quiet": 1,
+          "p20": 6,
+          "p95": 24
+        },
+        "selected": 2,
+        "q8": 8192,
+        "tx_ms": 3045,
+        "peak": 0
+      }
+    ]
+  }
+}

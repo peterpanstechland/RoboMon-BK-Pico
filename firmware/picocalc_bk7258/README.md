@@ -6,6 +6,14 @@
 
 保留原厂底板控制器固件。装板前断电，装上后只用底板电源，BK USB-C、J11 留空。内置喇叭应用无需接 J9。
 
+## Board 2.5 · Audio R2
+
+[自检 SDK 手册](SDK.md) · [双麦测点图](MIC-Map.png) · [首件记录](BENCH.md) · [原始统计](tests/evt_r1_audio_r2.json) · [English quick start](../../wiki/en/picocalc/board.md)
+
+板级自检用 F8 进入测试页。先按 H 检查底板，E 看两路电平，接好 J9 后从低音量开始，Z 检查送零，K 对比两次短音。按 1 或 2 分路录放，R 自动选路，Esc 取消。回听数据只在板上内存中暂存。首件更换两颗麦克风后，两路都能听清。
+
+只想用内置喇叭时选下方 `speaker` 示例，或在[小智](../../wiki/xiaozhi.md)按 F2。Board 2.5 按原版 AP 分区构建，已用 PC2.1 扩展布局的板请先看[回退说明](../../wiki/build.md)。
+
 ## 选择示例 / Choose an application
 
 | Target | 适用场景 | 快捷键 | 入口 |

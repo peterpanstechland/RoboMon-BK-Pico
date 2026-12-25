@@ -2,6 +2,10 @@
 
 [目录](index.md) · [上一章](pinout.md) · [下一章](picocalc.md) · [English](en/build.md)
 
+**Board 2.5 · Audio R2**　[自检手册](../firmware/picocalc_bk7258/SDK.md) · [双麦测点图](../firmware/picocalc_bk7258/MIC-Map.png) · [首件记录](../firmware/picocalc_bk7258/BENCH.md)
+
+请为 `board` 使用原版 AP 布局。构建后运行 [package_test.py](../firmware/picocalc_bk7258/package_test.py) 重新核对分区和 CRC。PC2.1 扩展版的回退要求见第 3.1 节。
+
 ## 1 · 固定 SDK
 
 从 [立创开发环境说明](https://wiki.lckfb.com/zh-hans/bk7258md/basic/programming-environment-setup.html)准备工具。以下命令从短路径运行，避免路径含空格。使用 Python 3.11、Git、主机 GCC 和独立 Python 环境。目标板还需要 SDK 的 Python 依赖、CMake、Ninja、Arm GNU 工具链。Windows 脚本按 MSYS2 默认目录编写。

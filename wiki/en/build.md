@@ -2,6 +2,10 @@
 
 [Home](index.md) · [Previous](pinout.md) · [Next](picocalc.md) · [简体中文](../build.md)
 
+**Board 2.5 · Audio R2**　[SDK guide (Chinese)](../../firmware/picocalc_bk7258/SDK.md) · [Mic probe map](../../firmware/picocalc_bk7258/MIC-Map.png) · [Bench notes (Chinese)](../../firmware/picocalc_bk7258/BENCH.md)
+
+Use the original AP layout for `board`. Run [package_test.py](../../firmware/picocalc_bk7258/package_test.py) after building to check the partition table and CRC. See section 3.1 before rolling back from PC2.1.
+
 ## 1 · Pin the SDK
 
 Follow the [development environment guide](https://wiki.lckfb.com/zh-hans/bk7258md/basic/programming-environment-setup.html). Work in a short path without spaces. Start with Git, Python 3.11 in a virtual environment and native GCC. Target builds also need SDK Python dependencies, CMake, Ninja and Arm GNU tools. The Windows script assumes standard MSYS2 paths.

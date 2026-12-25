@@ -1,0 +1,221 @@
+[
+  {
+    "command": "levels",
+    "vol": 4,
+    "adc": 45,
+    "pga": 0,
+    "sync": 0,
+    "frames": 150,
+    "ms": 3213,
+    "high": 615,
+    "ch1": {
+      "rms": 1,
+      "peak": 7,
+      "dc": 2,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 150,
+      "p20": 0,
+      "p95": 1
+    },
+    "ch2": {
+      "rms": 6,
+      "peak": 28,
+      "dc": -3,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 4,
+      "p20": 5,
+      "p95": 9
+    }
+  },
+  {
+    "command": "probe",
+    "vol": 4,
+    "adc": 45,
+    "pga": 0,
+    "sync": 0,
+    "frames": 150,
+    "ms": 3211,
+    "high": 617,
+    "ch1": {
+      "rms": 2,
+      "peak": 12,
+      "dc": 2,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 128,
+      "p20": 1,
+      "p95": 4,
+      "bin": [
+        0,
+        6,
+        6,
+        0
+      ]
+    },
+    "ch2": {
+      "rms": 63,
+      "peak": 247,
+      "dc": -3,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 1,
+      "p20": 5,
+      "p95": 161,
+      "bin": [
+        0,
+        228,
+        228,
+        0
+      ]
+    },
+    "peak": 819
+  },
+  {
+    "command": "levels",
+    "vol": 4,
+    "adc": 57,
+    "pga": 0,
+    "sync": 0,
+    "frames": 150,
+    "ms": 3213,
+    "high": 617,
+    "ch1": {
+      "rms": 5,
+      "peak": 34,
+      "dc": 9,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 0,
+      "p20": 4,
+      "p95": 7
+    },
+    "ch2": {
+      "rms": 27,
+      "peak": 111,
+      "dc": -16,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 0,
+      "p20": 20,
+      "p95": 35
+    }
+  },
+  {
+    "command": "probe",
+    "vol": 4,
+    "adc": 57,
+    "pga": 0,
+    "sync": 0,
+    "frames": 150,
+    "ms": 3211,
+    "high": 617,
+    "ch1": {
+      "rms": 9,
+      "peak": 51,
+      "dc": 9,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 0,
+      "p20": 5,
+      "p95": 20,
+      "bin": [
+        0,
+        27,
+        27,
+        0
+      ]
+    },
+    "ch2": {
+      "rms": 250,
+      "peak": 1054,
+      "dc": -16,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 0,
+      "p20": 22,
+      "p95": 638,
+      "bin": [
+        2,
+        900,
+        897,
+        1
+      ]
+    },
+    "peak": 819
+  },
+  {
+    "command": "levels",
+    "vol": 4,
+    "adc": 63,
+    "pga": 0,
+    "sync": 0,
+    "frames": 150,
+    "ms": 3209,
+    "high": 622,
+    "ch1": {
+      "rms": 12,
+      "peak": 69,
+      "dc": 17,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 0,
+      "p20": 11,
+      "p95": 15
+    },
+    "ch2": {
+      "rms": 52,
+      "peak": 287,
+      "dc": -31,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 0,
+      "p20": 40,
+      "p95": 69
+    }
+  },
+  {
+    "command": "probe",
+    "vol": 4,
+    "adc": 63,
+    "pga": 0,
+    "sync": 0,
+    "frames": 150,
+    "ms": 3211,
+    "high": 616,
+    "ch1": {
+      "rms": 19,
+      "peak": 98,
+      "dc": 18,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 0,
+      "p20": 11,
+      "p95": 41,
+      "bin": [
+        0,
+        55,
+        55,
+        0
+      ]
+    },
+    "ch2": {
+      "rms": 499,
+      "peak": 1941,
+      "dc": -32,
+      "clip": 0,
+      "flat": 0,
+      "quiet": 0,
+      "p20": 42,
+      "p95": 1277,
+      "bin": [
+        4,
+        1804,
+        1799,
+        3
+      ]
+    },
+    "peak": 819
+  }
+]

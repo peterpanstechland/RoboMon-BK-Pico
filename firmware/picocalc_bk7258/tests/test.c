@@ -19,11 +19,12 @@ int pc_console_test(void) { messages++; return 0; }
 static uint8_t packet[6], queue[550];
 static jmp_buf quit;
 static unsigned joined,board_ops;
+unsigned rm_get_volume(void) {return 6;}
 void rm_init(void) {}
 void rm_poll(void) {}
 void rm_power(char *s,size_t n) {snprintf(s,n,"BK 3890MV 67%% IDLE");}
 void rm_summary(char *s,size_t n) {snprintf(s,n,"W:UP B:ADV A:OFF");}
-void rm_test(char op,char *s,size_t n) {assert(strchr("blmta",op)); board_ops++; rm_summary(s,n);}
+void rm_test(char op,char *s,size_t n) {assert(strchr("hblmtaezkr12+-",op)); board_ops++; rm_summary(s,n);}
 int rm_scan(void) {return 0;}
 int rm_ap_count(void) {return 2;}
 const char *rm_ap_name(unsigned i) {return i?"Second":"First";}
@@ -72,7 +73,7 @@ int pc_exchange(const uint8_t *p,unsigned n,uint8_t r[2])
     else if (*p==11) { r[0]=11;r[1]=0x80|82; }
     else if (*p==9) {
         static const uint8_t seq[]={0x83,0x84,0x81,0x82,0x85,0x87,0x86,
-            0x88,'P',0xb1,0x88,'L','m','T','a',0x90,0x89,0xb6,10,'1','2','3','4','5','6','X',8,'7','8',10,
+            0x88,'P',0xb1,0x88,'L','m','T','a','H','E','Z','K','R','1','2','V','B',0x90,0x89,0xb6,10,'1','2','3','4','5','6','X',8,'7','8',10,
             0xb1,'P','I','C','O'};
         if (press_count==sizeof(seq)*2) longjmp(quit,1);
         r[1]=seq[press_count/2]; r[0]=(press_count++%2)?PC_UP:PC_DOWN;
@@ -178,13 +179,16 @@ int main(void)
     present=false; assert(pc_sd_read(&c,0,sector)==PC_NO_CARD && !c.ready);
     assert(pc_sd_open(&c)==PC_NO_CARD && writes==0);
     present=highcap=true;
+    char summary[48];
+    pc_health(summary,sizeof summary);
+    assert(strstr(summary,"SD OK RAM OK") && writes==0);
     demo=true;
     const uint8_t sbc[]={0x9c,0xbd,53,0};
     assert(rm_sbc_length(sbc,119,44100)==119);
     assert(!rm_sbc_length(sbc,118,44100) && !rm_sbc_length(sbc,119,48000));
     assert(!rm_sbc_length(sbc,0,44100));
     if (!setjmp(quit)) pc_run();
-    assert(joined==1 && board_ops==5);
+    assert(joined==1 && board_ops==14);
     assert(tones==2 && messages==1 && writes==0 && total>320*320 && sdcs);
     FILE *fp=fopen("panel.rgb","wb");
     assert(fp && fwrite(frame,1,sizeof frame,fp)==sizeof frame);

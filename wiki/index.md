@@ -4,6 +4,8 @@
 
 **RoboMon BK Pico · A9.5 EVT R1** 把一块 BK7258 模组、双麦克风、数字功放和单节锂电电源放在 21 × 72 mm 的板上。两排通孔沿用 Pico 的位置。装进 ClockworkPi PicoCalc 后，可以直接用原装键盘和 320 × 320 屏，还能用底板的两只喇叭和音量轮。J9 供外接喇叭使用。
 
+[Board 2.5 自检](picocalc/board.md) · [双麦测点图](../firmware/picocalc_bk7258/MIC-Map.png) · [SDK 手册](../firmware/picocalc_bk7258/SDK.md) · [换麦前后记录](../firmware/picocalc_bk7258/BENCH.md)
+
 **[PicoCalc 驱动中心](picocalc.md)**　[快速构建](picocalc/start.md) · [屏幕](picocalc/display.md) · [键盘](picocalc/keyboard.md) · [电量](picocalc/battery.md) · [内置喇叭](picocalc/speakers.md) · [双麦](picocalc/microphones.md)
 
 ![小智离线待机](../assets/xz-pc2-home.png) ![小智设置](../assets/xz-pc2-settings.png)

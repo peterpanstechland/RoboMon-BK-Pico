@@ -6,7 +6,8 @@
 #include <driver/i2s.h>
 #include <driver/gpio.h>
 #include "gpio_driver.h"
-#include <driver/audio_ring_buff.h>
+#include "audio_hw.h"
+#include "audio_meter.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdatomic.h>
@@ -34,20 +35,20 @@ static void trace_dma(const char *what)
         (unsigned)ring_buffer_get_fill_size(&ring));
     pc_log(line);
 }
-static void release_dma(bool tx)
+void rm_dma_close(bool tx,dma_id_t *id)
 {
-    if (channel>=DMA_ID_MAX) return;
-    bk_dma_stop(channel);
-    bk_dma_deinit(channel);
-    bk_dma_free(tx?DMA_DEV_I2S:DMA_DEV_AUDIO,channel);
-    channel=DMA_ID_MAX;
+    if (*id>=DMA_ID_MAX) return;
+    bk_dma_stop(*id);
+    bk_dma_deinit(*id);
+    bk_dma_free(tx?DMA_DEV_I2S:DMA_DEV_AUDIO,*id);
+    *id=DMA_ID_MAX;
 }
-static int start_dma(bool tx,uint32_t fifo)
+int rm_dma_open(bool tx,uint32_t fifo,dma_id_t *id,RingBufferContext *rb,void *buf,unsigned bytes)
 {
     dma_config_t cfg={0};
     if (bk_dma_driver_init()!=BK_OK) return PC_IO;
-    channel=bk_dma_alloc(tx?DMA_DEV_I2S:DMA_DEV_AUDIO);
-    if (channel>=DMA_ID_MAX) return PC_IO;
+    *id=bk_dma_alloc(tx?DMA_DEV_I2S:DMA_DEV_AUDIO);
+    if (*id>=DMA_ID_MAX) return PC_IO;
     cfg.mode=DMA_WORK_MODE_REPEAT;
     cfg.chan_prio=1;
     cfg.src.dev=tx?DMA_DEV_DTCM:DMA_DEV_AUDIO_RX;
@@ -55,23 +56,31 @@ static int start_dma(bool tx,uint32_t fifo)
     cfg.src.width=cfg.dst.width=DMA_DATA_WIDTH_32BITS;
     cfg.src.addr_inc_en=cfg.dst.addr_inc_en=DMA_ADDR_INC_ENABLE;
     cfg.src.addr_loop_en=cfg.dst.addr_loop_en=DMA_ADDR_LOOP_ENABLE;
-    cfg.src.start_addr=tx?(uint32_t)dma_buf.out:fifo;
-    cfg.src.end_addr=cfg.src.start_addr+(tx?sizeof(dma_buf.out):4);
-    cfg.dst.start_addr=tx?fifo:(uint32_t)dma_buf.in;
-    cfg.dst.end_addr=cfg.dst.start_addr+(tx?4:sizeof(dma_buf.in));
-    ring_buffer_init(&ring,(uint8_t *)&dma_buf,tx?sizeof(dma_buf.out):sizeof(dma_buf.in),
-                     channel,tx?RB_DMA_TYPE_READ:RB_DMA_TYPE_WRITE);
-    if (bk_dma_init(channel,&cfg)!=BK_OK || bk_dma_set_transfer_len(channel,1024)!=BK_OK ||
+    cfg.src.start_addr=tx?(uint32_t)buf:fifo;
+    cfg.src.end_addr=cfg.src.start_addr+(tx?bytes:4);
+    cfg.dst.start_addr=tx?fifo:(uint32_t)buf;
+    cfg.dst.end_addr=cfg.dst.start_addr+(tx?4:bytes);
+    ring_buffer_init(rb,buf,bytes,
+                     *id,tx?RB_DMA_TYPE_READ:RB_DMA_TYPE_WRITE);
+    if (bk_dma_init(*id,&cfg)!=BK_OK || bk_dma_set_transfer_len(*id,1024)!=BK_OK ||
 #if CONFIG_SPE
         /* Match the SDK audio drivers' DMA attributes in the SPE build. */
-        bk_dma_set_src_sec_attr(channel,DMA_ATTR_SEC)!=BK_OK ||
-        bk_dma_set_dest_sec_attr(channel,DMA_ATTR_SEC)!=BK_OK ||
+        bk_dma_set_src_sec_attr(*id,DMA_ATTR_SEC)!=BK_OK ||
+        bk_dma_set_dest_sec_attr(*id,DMA_ATTR_SEC)!=BK_OK ||
 #endif
-        bk_dma_start(channel)!=BK_OK) {
-        release_dma(tx);
+        bk_dma_start(*id)!=BK_OK) {
+        rm_dma_close(tx,id);
         return PC_IO;
     }
     return PC_OK;
+}
+static void release_dma(bool tx)
+{
+    rm_dma_close(tx,&channel);
+}
+static int start_dma(bool tx,uint32_t fifo)
+{
+    return rm_dma_open(tx,fifo,&channel,&ring,&dma_buf,tx?sizeof dma_buf.out:sizeof dma_buf.in);
 }
 int rm_mic(unsigned peaks[2])
 {
@@ -117,7 +126,8 @@ int rm_mic(unsigned peaks[2])
     memset(dma_buf.in,0,sizeof(dma_buf.in));
     return e;
 }
-void rm_volume(unsigned percent) { if (percent<=25) atomic_store(&volume,percent); }
+void rm_volume(unsigned step) { if (step<=25) atomic_store(&volume,step); }
+unsigned rm_get_volume(void) { return volume; }
 void rm_stream_stop(void)
 {
     if (!playing) return;
@@ -130,7 +140,7 @@ void rm_stream_stop(void)
     gpio_dev_unmap(GPIO_6); gpio_dev_unmap(GPIO_7); gpio_dev_unmap(GPIO_9);
     playing=false;
 }
-int rm_stream_start(unsigned rate)
+static int stream_open(unsigned rate,bool pad)
 {
     if (playing || channel<DMA_ID_MAX) return PC_INVALID;
     i2s_config_t cfg=DEFAULT_I2S_CONFIG();
@@ -161,14 +171,23 @@ int rm_stream_start(unsigned rate)
         bk_i2s_start()!=BK_OK || start_dma(true,fifo)) {
         rm_stream_stop(); return PC_IO;
     }
+    pcm_peak=0;
+    if (pad) {
+        static const int16_t zero[128];
+        for (unsigned i=0;i<5;i++) {
+            if (rm_stream_push(zero,128,1)!=128) { rm_stream_stop(); return PC_IO; }
+        }
+    }
     pc_ms(8);
     pc_out(RM_AMP,true);
     if (!bk_gpio_get_output((gpio_id_t)RM_AMP)) {
         pc_log("I2S / AMP LATCH LOW"); rm_stream_stop(); return PC_IO;
     }
-    pcm_peak=0;
     return PC_OK;
 }
+int rm_stream_start(unsigned rate) { return stream_open(rate,false); }
+int rm_start_padded(void) { return stream_open(16000,true); }
+unsigned rm_queued(void) { return playing?ring_buffer_get_fill_size(&ring)/4:0; }
 unsigned rm_stream_push(const int16_t *src,unsigned count,unsigned channels)
 {
     if (!playing || !src || (channels!=1 && channels!=2)) return 0;
@@ -183,31 +202,58 @@ unsigned rm_stream_push(const int16_t *src,unsigned count,unsigned channels)
         if (amp>peak) peak=amp;
         pairs[i]=(uint32_t)(uint16_t)val*0x10001u;
     }
-    if (peak>pcm_peak) pcm_peak=peak;
-    return ring_buffer_write(&ring,(uint8_t *)pairs,4*count)/4;
+    unsigned done=ring_buffer_write(&ring,(uint8_t *)pairs,4*count)/4;
+    if (done && peak>pcm_peak) pcm_peak=peak;
+    return done;
+}
+int rm_send(const int16_t *pcm,unsigned count)
+{
+    while (count) {
+        unsigned chunk=count>128?128:count;
+        uint32_t t=pc_now();
+        while (rm_stream_push(pcm,chunk,1)!=chunk) {
+            if (!playing || pc_now()-t>=60) return PC_TIMEOUT;
+            pc_ms(1);
+        }
+        pcm+=chunk;
+        count-=chunk;
+    }
+    return PC_OK;
+}
+int rm_drain(void)
+{
+    uint32_t start=pc_now();
+    while (rm_queued()) {
+        if (pc_now()-start>400) { trace_dma("I2S"); return PC_TIMEOUT; }
+        pc_ms(2);
+    }
+    pc_ms(8);
+    return PC_OK;
 }
 int rm_tone(void)
 {
-    static const int16_t sine[]={0,3135,5793,7568,8192,7568,5793,3135,
-                                0,-3135,-5793,-7568,-8192,-7568,-5793,-3135};
-    int e=rm_stream_start(16000);
+    int e=rm_start_padded();
     if (e) return e;
-    for (unsigned burst=0;burst<2 && !e;burst++) {
-        unsigned written=0;
-        uint32_t t=pc_now();
-        for (unsigned i=0;i<240;i++) written+=rm_stream_push(sine,16,1);
-        while (ring_buffer_get_fill_size(&ring) && pc_now()-t<450) pc_ms(3);
-        unsigned elapsed=pc_now()-t;
-        char log[72];
-        snprintf(log,sizeof log,"I2S / %u FRAMES %u MS PEAK %u EN %u",written,elapsed,
-                 rm_peak(),(unsigned)bk_gpio_get_output((gpio_id_t)RM_AMP));
-        pc_log(log);
-        if (written!=3840 || ring_buffer_get_fill_size(&ring) || elapsed<200 || elapsed>285) {
-            trace_dma("I2S"); e=PC_TIMEOUT;
+    /* Keep clock and data running through the gap and fade both edges. */
+    uint32_t t=pc_now();
+    int16_t pcm[128];
+    unsigned sent=0;
+    enum { TOTAL=3840*2+2000+640 };
+    while (sent<TOTAL && !e) {
+        unsigned n=TOTAL-sent>128?128:TOTAL-sent;
+        for (unsigned i=0;i<n;i++) {
+            unsigned j=sent+i;
+            pcm[i]=burst_pcm(j<5840?j:j-5840);
         }
-        if (!burst && !e) pc_ms(125);
+        e=rm_send(pcm,n);
+        if (!e) sent+=n;
     }
-    pc_ms(8);
+    if (!e) e=rm_drain();
+    unsigned elapsed=pc_now()-t;
+    char log[96];
+    snprintf(log,sizeof log,"I2S / %u FRAMES %u MS PEAK %u EN %u",sent,elapsed,
+             rm_peak(),(unsigned)bk_gpio_get_output((gpio_id_t)RM_AMP));
+    pc_log(log);
     rm_stream_stop();
-    return e;
+    return e || elapsed<630 || elapsed>755 ? PC_TIMEOUT : PC_OK;
 }

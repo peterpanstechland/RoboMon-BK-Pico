@@ -4,6 +4,8 @@
 
 **RoboMon BK Pico A9.5 EVT R1 × ClockworkPi PicoCalc V2.0**
 
+[Board 2.5 diagnostics](picocalc/board.md) · [Probe map](../../firmware/picocalc_bk7258/MIC-Map.png) · [SDK guide (Chinese)](../../firmware/picocalc_bk7258/SDK.md) · [Bench notes (Chinese)](../../firmware/picocalc_bk7258/BENCH.md)
+
 For sound without an external J9 speaker, [build the speaker example](picocalc/start.md). Look for `SPK 1.3`, then try S for silence, P for left and right, and V for both microphone takes. For BAT, SD or wireless use the default `board` diagnostics. Power down before inserting or removing the board.
 
 [Driver source](https://github.com/peterpanstechland/RoboMon-BK-Pico/tree/main/firmware/picocalc_bk7258) · [Speaker example](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/firmware/picocalc_bk7258/examples/speaker/speaker_demo.c) · [40-pin reference](https://github.com/peterpanstechland/RoboMon-BK-Pico/blob/main/hardware/Pinout.csv)
@@ -53,4 +55,4 @@ Remove the original Pico. Align 1 with GP0, 40 with VBUS, 39 with VSYS and 38 wi
 
 The STM32 responds at `0x1F` on open-drain software I²C over P35/P36. Write a register, **STOP, wait 16 ms, then read two bytes**. `0x01` reads BIOS, `0x09` returns state and code. States 0/1/2/3 mean idle, down, hold and up. For `0x0B` the second byte holds carrier percentage in bits 0–6 and charging in bit 7. Write lights with `0x85` and `0x8A`. Discard malformed responses.
 
-SW501 is a dual analog potentiometer in the carrier GP26/27 audio path. The original wiring provides no quadrature count or keyboard report for its position. PC2 V/B changes digital volume for the carrier. Use the diagnostic serial volume command for J9.
+SW501 is a dual analog potentiometer in the carrier GP26/27 audio path. The original wiring provides no quadrature count or keyboard report for its position. PC2 V/B changes digital volume for the carrier. Use V/B on the F8 page of Board 2.5 for J9.

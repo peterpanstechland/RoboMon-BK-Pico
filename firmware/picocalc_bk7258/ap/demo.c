@@ -39,6 +39,14 @@ static void report(const char *s, bool bad)
     pc_log(s);
     label(286,2,bad?GOLD:MINT,s);
 }
+void rm_progress(const char *phase,unsigned block,unsigned a,unsigned b)
+{
+    if (page!=BOARD) return;
+    char line[36];
+    if (block) snprintf(line,sizeof line,"%s %u / %u %u",phase,block,a,b);
+    else snprintf(line,sizeof line,"%s / ESC STOP",phase);
+    label(286,2,GOLD,line);
+}
 static void storage_test(void)
 {
     static uint8_t buf[512];
@@ -50,16 +58,53 @@ static void storage_test(void)
     else if (e) report("SD / READ FAILED",true);
     else report(c.block_addressed?"SDHC/XC / LBA0 CRC OK":"SDSC / LBA0 CRC OK",false);
 }
+/* Check the live buses without displaying or saving sector contents. */
+void pc_health(char *result,size_t n)
+{
+    char s[112];
+    pc_sd card;
+    pc_battery battery={0};
+    uint8_t bios=0,id[8]={0},sector[512];
+    int k=pc_keyboard_version(&bios),b=pc_read_battery(&battery);
+    int r=pc_ram_id(id),sd=pc_sd_open(&card);
+    if (!sd) sd=pc_sd_read(&card,0,sector);
+    volatile uint32_t *mem=pc_frame_alloc(64*1024);
+    bool ok=mem!=NULL;
+    if (mem) {
+        for (unsigned pass=0;pass<2;pass++) {
+            uint32_t pattern=pass?0x55555555u:0xaaaaaaaau;
+            for (unsigned i=0;i<16384;i++) mem[i]=i^pattern;
+            for (unsigned i=0;i<16384;i++) if (mem[i]!=(i^pattern)) ok=false;
+        }
+        pc_frame_free((void *)mem);
+    }
+    snprintf(s,sizeof s,"HEALTH / LCD %u KBD_RC %d BIOS %02X BAT_RC %d BAT %u",
+             (unsigned)lcd,k,(unsigned)bios,b,(unsigned)battery.percent);
+    pc_log(s);
+    snprintf(s,sizeof s,"STORAGE / PSRAM64K %u SD_RC %d RAM_RC %d ID %02X%02X",
+             (unsigned)ok,sd,r,(unsigned)id[0],(unsigned)id[1]);
+    pc_log(s);
+    snprintf(result,n,"SYS %s SD %s RAM %s",!lcd || k || b || !ok?"ERR":"OK",
+             sd==PC_NO_CARD?"NA":sd?"ERR":"OK",r?"ERR":"OK");
+}
 static void panel(void)
 {
     char text[40];
+    if (page!=BOARD) {
+        label(168,2,DIM,"");
+        if (page!=HOME) label(146,3,MINT,"WI-FI");
+    }
     if (page==HOME) {
         label(188,2,WHITE,history);
         label(222,2,DIM,"F1/2 LIGHT F3/4 SOUND");
         label(242,2,DIM,"F5 SD  F6 RAM  F7 UART");
         label(262,2,MINT,"F8 BK F9 WIFI F10 BLE");
     } else if (page==BOARD) {
-        label(188,2,GOLD,"P LCD RATE");
+        snprintf(text,sizeof text,"J9 %u V- B+ P LCD H SYS",rm_get_volume());
+        label(146,2,MINT,text);
+        label(160,1,DIM,"");
+        label(168,2,DIM,"E LEVEL Z ZERO K PROBE");
+        label(188,2,GOLD,"R REC 1 MIC1 2 MIC2");
         rm_power(text,sizeof text); label(222,2,MINT,text);
         rm_summary(text,sizeof text); label(242,2,WHITE,text);
         label(262,2,DIM,"L LED M MIC T TONE A BT");
@@ -113,7 +158,7 @@ static bool board_key(uint8_t code)
         return true;
     }
     if (code==0xb1 && page!=HOME) {
-        wipe_key(); page=HOME; panel(); report("HOME",false); return true;
+        wipe_key(); page=HOME; label(146,3,MINT,"BOARD 2.5"); panel(); report("HOME",false); return true;
     }
     if (page==PASSWORD) {
         if (code==10 || code==13) {
@@ -124,7 +169,7 @@ static bool board_key(uint8_t code)
         else if (code>=32 && code<=126 && used<63) pass[used++]=(char)code;
         panel(); return true;
     }
-    if (code==0x88) {page=page==BOARD?HOME:BOARD; panel();report("ESC / HOME",false);return true;}
+    if (code==0x88) {page=page==BOARD?HOME:BOARD; if (page==HOME) label(146,3,MINT,"BOARD 2.5"); panel();report("ESC / HOME",false);return true;}
     if (code==0x89) {
         selected=0; page=SCAN;
         int e=rm_scan();panel();report(e?"SCAN BUSY / ERROR":"ESC / CANCEL",e!=0);return true;
@@ -146,7 +191,9 @@ static bool board_key(uint8_t code)
     if (page==BOARD) {
         if (code>='A' && code<='Z') code+=32;
         if (code=='p') { calibration(); return true; }
-        if (code && strchr("lmta",code)) {
+        if (code=='v') code='-';
+        if (code=='b') code='+';
+        if (code && strchr("hlmtaezkr12+-",code)) {
             rm_test(code,text,sizeof text);report(text,strstr(text,"ERROR")!=NULL);
         }
         panel();return true;
@@ -215,7 +262,7 @@ static void banner(void)
     label(42,4,WHITE,"PICO CALC");
     for (unsigned i=0;i<8 && lcd;i++)
         check_lcd(pc_lcd_fill(16+i*36,83,36,14,bars[i]));
-    label(146,3,MINT,"PRESS A KEY");
+    label(146,3,MINT,"BOARD 2.5");
     panel();
 }
 void pc_run(void)
@@ -225,6 +272,7 @@ void pc_run(void)
     if (pc_hw_setup()) { pc_log("GPIO/SPI SETUP FAILED"); return; }
     lcd=pc_lcd_init()==PC_OK;
     if (!lcd) pc_log("LCD INIT IO ERROR");
+    else pc_log("LCD 320x320 / INIT OK");
     banner();
     if (pc_light(false,screen,&screen)) report("CHECK KEYBOARD BUS",true);
     else report("I2C ACK / CHECK RGB",false);
