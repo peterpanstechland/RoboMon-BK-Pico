@@ -44,7 +44,7 @@ The display indicates microphone use during enrollment and on the speaker page a
 
 | Key | Action |
 | --- | --- |
-| F3 | Turn the wheel down, test left then right and adjust the analog wheel |
+| F3 | Turn the wheel down, test left, right and both, then adjust the analog wheel |
 | F2 | Wait for 本地录音, talk for three seconds, then listen to CH1 and CH2 in order on both speakers. F2 or Esc cancels. Local clips stay in RAM and are cleared after use |
 | V / B | Digital volume 0–25, default 12. The physical wheel adds independent analog attenuation |
 | Up / Down | Adjust display light on the home page |
@@ -53,6 +53,25 @@ The display indicates microphone use during enrollment and on the speaker page a
 | F1 | Start a conversation when ready. Press again while listening to finish input, or during playback to stop. Esc aborts |
 
 F4 controls volume, local voice enhancement (default 2 of 3), interruption sensitivity (sensitive, normal, strict, off), continuous conversation, LCD light (16–240), keyboard light (0–240) and Wi-Fi. An existing interruption setting carries forward. Allow about 1.5 seconds of idle time for EasyFlash to save changes.
+
+### Adjust playback level
+
+TURN 12 keeps the **V / B** range of 0–25. Zero mutes playback. Steps 1–12 preserve the old curve. Steps 13–25 progressively lift quieter signals. Start with the analog wheel low, especially if the board already has 25 saved. Phone media volume also affects F5.
+
+| Source | Processing at 25 |
+| --- | --- |
+| XiaoZhi replies | Up to 4× for quieter speech. Recent peaks reduce the gain |
+| F5 Bluetooth | Up to 3× after resampling, with its own gain state |
+| F2 local replay | Up to 1.75× after the selected replay profile. Microphone input gain stays unchanged |
+| F3 reference | Each sine peak rises from 24576 to 29696 with the original fades. The third burst drives both sides with the same signal |
+
+[Playback gain and limiting](../../firmware/xiaozhi_bk7258/playback_gain.h) affect output only. These are digital gain limits. Loud sources gain less. Compare the third burst with the first two. If all three are quiet, unplug headphones, check that the wheel changes the level and inspect the carrier's audio path.
+
+**Echo protection**  Starting with TURN 12, at steps 13–25 the normal and strict modes check for interruptions only during pauses, using the actual PWM reference. Normal requires 160 ms of quiet output followed by 120 ms of sustained voice. Strict requires 240 ms of each. Select sensitive in F4 for simultaneous interruption, with greater risk of false triggers at high volume. F1 and Esc still cancel immediately. The Bluetooth return phrase uses separate logic.
+
+The [driver](../../firmware/picocalc_bk7258/ap/pc_speaker.c) eases to silent PWM duty over 4 ms on a cut. On buffer underflow it holds the last sample for 2 ms before easing to silence. The existing bias ramp still handles shutdown.
+
+`OUT REPLY` logs queued samples, input RMS, processed RMS, processed peak and final volume setting. The levels precede the final volume multiplier. `OUT TONE` and `OUT CLIP` report channel, volume, peak handed to the driver, underruns and return code. Tone channels 1–3 mean left, right and both. Clip channels 1–2 identify the microphones. None of these values measure acoustic sound pressure.
 
 ## F4 custom wake phrase
 
@@ -90,7 +109,7 @@ After obtaining an IP, press Enter to return. Follow any activation prompt on th
 The default endpoint is https://api.tenclass.net/xiaozhi/ota/ . Registration submits device identifiers, application details, SSID, IP and radio status. Online sessions send encoded voice. The server supplies MQTT/UDP or WebSocket parameters. The application ignores remote firmware downloads.
 
 - [Audio](../../firmware/xiaozhi_bk7258/capture.c) processes two 16 kHz ADC channels in 20 ms frames. During ordinary listening the board chooses one channel from the initial levels, removes DC and applies [gradual gain and limiting](../../firmware/xiaozhi_bk7258/near_input.h) before Opus encoding. For interruption and offline phrase matching during playback, dual-mic AEC v3 uses recent PWM compare history including digital volume and gaps. Analog wheel position is outside that reference. Tune delay with the actual assembly.
-- [Voice](../../firmware/xiaozhi_bk7258/voice.c) sends 60 ms mono Opus packets. A 24 kHz reply is resampled to 16 kHz. GP26/27 use P22/23 and a 40 kHz carrier. Normal interruption has 160 ms grace, four qualifying frames and up to 180 ms pre-roll.
+- [Voice](../../firmware/xiaozhi_bk7258/voice.c) sends 60 ms mono Opus packets. A 24 kHz reply is resampled to 16 kHz. GP26/27 use P22/23 and a 40 kHz carrier. At steps 0–12, normal interruption has 160 ms grace and four qualifying frames. Pre-roll is up to 180 ms.
 - [Network policy](../../firmware/xiaozhi_bk7258/network.h) runs on the voice task. The LCD uses a status snapshot. The [phone page](../../firmware/xiaozhi_bk7258/portal.html) is embedded during staging.
 - [Host tests](../../firmware/xiaozhi_bk7258/verify.py) exercise session events, settings, retries, error cases, 14 base screen states and nine additional frames. One PC2 sample passed AP readback, silent concurrent capture and streaming, left/right driver calls and a station scan. On the assembled carrier, F3 sounded on each side, both F2 recordings were intelligible and F4 controls worked. On a provisioned PC2.1 TURN 5 device, the user confirmed two spoken replies, display updates and exit via Esc. The same audio channel logged 12 consecutive pairs of recognition and response events. Transcript accuracy and false interruption rates were not measured.
 

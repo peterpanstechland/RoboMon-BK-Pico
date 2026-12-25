@@ -13,6 +13,8 @@
 #include "duplex.h"
 #include "speech_level.h"
 #include "near_input.h"
+#include "playback_gain.h"
+#include "audio_meter.h"
 static NearInput uplink;
 static unsigned worst_gap;
 
@@ -97,7 +99,7 @@ void mute_now(void)
 static void capture_end(int close_pwm)
 {
     if (active) pc_mic_close();
-    if (close_pwm) pc_spk_close();
+    if (close_pwm) render_end();
     if (active) bk_pm_module_vote_cpu_freq(PM_DEV_ID_AUDIO, PM_CPU_FRQ_DEFAULT);
     active = 0;
     pc_mic_clear(mic, sizeof mic);
@@ -132,8 +134,35 @@ int duplex_begin(void)
     return 0;
 }
 
-int render_begin(void) { return pc_spk_open(); }
-void render_end(void) { pc_spk_close(); }
+/* Aggregate counts before the volume multiplier. Only accepted blocks
+ * count. Never retain a PCM buffer as part of diagnostics. */
+typedef struct {
+    PlayGain level;
+    uint64_t dry, wet;
+    unsigned samples, peak;
+} ReplyOutput;
+static ReplyOutput reply;
+static int16_t rendered[N];
+
+int render_begin(void)
+{
+    reply=(ReplyOutput){0};
+    return pc_spk_open();
+}
+
+void render_end(void)
+{
+    pc_spk_close();
+    if (reply.samples) {
+        char line[96];
+        snprintf(line,sizeof line,"OUT REPLY %u %u %u %u %u",
+                 reply.samples,root_u64(reply.dry/reply.samples),
+                 root_u64(reply.wet/reply.samples),reply.peak,volume);
+        pc_log(line);
+    }
+    reply=(ReplyOutput){0};
+    pc_mic_clear(rendered,sizeof rendered);
+}
 
 static int capture_block(int16_t *dst, unsigned *level, int near_end)
 {
@@ -201,6 +230,7 @@ static int capture_block(int16_t *dst, unsigned *level, int near_end)
 int capture_tick(int16_t *dst, unsigned *level) { return capture_block(dst,level,0); }
 int uplink_tick(int16_t *dst, unsigned *level) { return capture_block(dst,level,1); }
 
+unsigned capture_reference_level(void) { return speaker_energy; }
 int capture_local(void)
 {
     if (clean_level < 95) return 0;
@@ -213,7 +243,20 @@ int capture_local(void)
 const int16_t *capture_mono(void) { return raw_mono; }
 int render_tick(const int16_t *src)
 {
-    return pc_spk_push(src, N, volume);
+    unsigned vol=volume;
+    PlayGain next=reply.level;
+    play_block(&next,PLAY_REPLY,vol,src,rendered,N);
+    int rc=pc_spk_push(rendered,N,vol);
+    if (rc) return rc; /* Retry with the same envelope and decoder samples. */
+    reply.level=next;
+    for (unsigned i=0;i<N;i++) {
+        int a=src[i], b=rendered[i];
+        reply.dry+=(uint64_t)(a*a);
+        reply.wet+=(uint64_t)(b*b);
+        if (play_abs(b)>reply.peak) reply.peak=play_abs(b);
+    }
+    reply.samples+=N;
+    return 0;
 }
 
 int render_play(const int16_t *src)

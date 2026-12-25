@@ -50,6 +50,8 @@ int render_hold(void) { return 0; }
 int capture_tick(int16_t *p,unsigned *l)
 { assert(live); *l=energy; p[0]=++frames; return voice; }
 int capture_local(void) { return voice; }
+static unsigned reference;
+unsigned capture_reference_level(void) { return reference; }
 void uplink_start(void) {}
 void uplink_report(void) {}
 int uplink_tick(int16_t *p,unsigned *l) { return capture_tick(p,l); }
@@ -274,6 +276,20 @@ int main(void)
     text_msg("{\"type\":\"tts\",\"state\":\"start\"}");
     text_msg("{\"type\":\"tts\",\"state\":\"sentence_start\",\"text\":\"你好\"}");
     assert(!strcmp(test_caption,"你好"));
+    /* A loud reply can pass the AEC voice threshold for several blocks,
+     * including a syllable tail. It must not send an abort or open upload. */
+    ui_volume=25;
+    voice=1; energy=2400;
+    play(20); /* PWM has not started yet. */
+    for (unsigned i=0;i<10;i++) {
+        reference=7200;
+        play(15);
+        reference=0;
+        play(12); /* 240 ms inter-word gaps, even with residual echo. */
+        assert(speaking && !listening && !order && !packets);
+    }
+    ui_volume=12;
+    gate=(Gate){0};
     voice=1; energy=900; play(8);
     energy=20; play(10);
     energy=900; play(3);

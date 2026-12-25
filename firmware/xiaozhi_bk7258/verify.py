@@ -39,6 +39,10 @@ run(work/'controls.exe')
 run(args.cc, '-DXZ_BT=1', '-std=c11', '-Wall', '-Wextra', '-Werror',
     '-I'+str(root/'out/picocalc/ap'), root/'test_controls.c', '-o', work/'controls_bt.exe')
 run(work/'controls_bt.exe')
+run(args.cc, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+    '-I'+str(root/'out/picocalc/ap'), root/'test_playback.c', root/'bt_output.c',
+    '-o', work/'playback.exe')
+run(work/'playback.exe')
 
 run(args.cc, '-std=c11', '-Wall', '-Wextra', '-Werror', root/'test_network.c', '-o', work/'network.exe')
 run(work/'network.exe')

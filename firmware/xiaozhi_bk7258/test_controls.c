@@ -69,7 +69,21 @@ int main(void)
     for (unsigned i=0;i<320;++i) frame[i]=-32768;
     assert(normalize_speech(&level,frame,320,32768)<=30720);
     Gate gate={0};
+    for (int mode=1;mode<=2;mode++) {
+        barge_set(mode);
+        gate=(Gate){0};
+        for (int i=0;i<100;i++) assert(!interrupt_reply(&gate,1,2000,180,25,4800));
+        unsigned frames=mode==1?14:24;
+        for (unsigned i=1;i<frames;i++) assert(!interrupt_reply(&gate,1,2000,180,25,0));
+        assert(interrupt_reply(&gate,1,2000,180,25,0));
+    }
+    gate=(Gate){0};
+    barge_set(0);
+    for (int i=0;i<5;i++) assert(!interrupt_reply(&gate,1,900,180,25,8000));
+    assert(interrupt_reply(&gate,1,900,180,25,8000));
     barge_set(3);
+    assert(!interrupt_reply(&gate,1,3000,180,25,0));
+    puts("PASS loud echo, pause barge-in, sensitive and off");
     for (unsigned j=0;j<256;j++) assert(!interrupt_voice(&gate,1,3000,180));
     for (int x=-32768;x<32768;x++){
         assert(pc_live_compare(x,0)==SPK_CENTER);

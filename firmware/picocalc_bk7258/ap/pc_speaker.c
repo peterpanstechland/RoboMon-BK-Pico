@@ -26,27 +26,28 @@ static uint32_t previous;
 static bool streaming;
 enum { REF_RING = 1024, REF_MASK = REF_RING - 1 };
 static _Atomic unsigned played[REF_RING], clocked;
-static _Atomic unsigned discard;
+static _Atomic unsigned discard, parking;
+static PcStreamTail quiet_tail;
 static unsigned last_duty;
 
 static void stream_irq(void)
 {
     unsigned i = atomic_load_explicit(&consumed, memory_order_relaxed);
     unsigned w = atomic_load_explicit(&pushed, memory_order_acquire);
-    if (atomic_load_explicit(&discard, memory_order_acquire)) {
+    unsigned cut = atomic_load_explicit(&discard, memory_order_acquire);
+    if (cut) {
         atomic_store_explicit(&consumed, w, memory_order_release);
         atomic_store_explicit(&discard, 0, memory_order_release);
         i = w;
     }
     unsigned duty = SPK_CENTER;
     if (i != w) {
+        quiet_tail.idle = 0;
         duty = fifo[i & MASK];
         atomic_store_explicit(&consumed, i + 1, memory_order_release);
     } else {
-        /* Hold the last sample across a gap. Falling to center in about
-         * one millisecond is the crackle between Opus packets. The close
-         * path already queues its own ramp, so this is not that ramp. */
-        duty = last_duty;
+        duty = pc_idle_duty(&quiet_tail, last_duty, cut,
+                            atomic_load_explicit(&parking, memory_order_acquire));
     }
     last_duty = duty;
     pwm_ll_set_ccr4_value(UNIT, duty);
@@ -278,7 +279,8 @@ int pc_spk_open(void)
     for (unsigned i = 0; i < REF_RING; ++i)
         played[i] = SPK_CENTER;
     last_duty = SPK_CENTER;
-    clocked = consumed = discard = 0;
+    quiet_tail = (PcStreamTail){0};
+    clocked = consumed = discard = parking = 0;
     pushed = SPK_RAMP;
     streaming = true;
     uint64_t start;
@@ -334,6 +336,7 @@ void pc_spk_close(void)
         pc_ms(1);
     pc_ms(6);
     if (!discard) {
+        parking = 1;
         unsigned w = pushed;
         for (unsigned i = 0; i < SPK_RAMP; ++i)
             fifo[(w + i) & MASK] = pc_compare(NULL, 0, SPK_RAMP + i, 1);

@@ -2,15 +2,18 @@
 #include "board.h"
 #include "pc_speaker.h"
 #include "bt_pcm.h"
+#include "playback_gain.h"
 #include <stdatomic.h>
 
 static BtPcm converter;
+static PlayGain phone;
 static _Atomic unsigned peak;
 extern unsigned xz_audio_volume(void);
 
 int rm_stream_start(unsigned rate)
 {
     peak=0;
+    phone=(PlayGain){0};
     if (bt_pcm_init(&converter,rate)) return PC_INVALID;
     return pc_spk_open();
 }
@@ -27,6 +30,8 @@ unsigned rm_stream_push(const int16_t *src, unsigned count, unsigned channels)
     int16_t pcm[128];
     unsigned n=bt_pcm_convert(&converter,src,count,channels,pcm);
     if (!n) return 0;
+    unsigned vol=xz_audio_volume();
+    play_block(&phone,PLAY_PHONE,vol,pcm,pcm,n);
     unsigned amplitude=0;
     for (unsigned i=0;i<n;++i) {
         unsigned magnitude=pcm[i]<0 ? -(int)pcm[i] : pcm[i];
@@ -35,7 +40,7 @@ unsigned rm_stream_push(const int16_t *src, unsigned count, unsigned channels)
     peak=amplitude;
     unsigned t=pc_now();
     for (;;) {
-        int rc=pc_spk_push(pcm,n,xz_audio_volume());
+        int rc=pc_spk_push(pcm,n,vol);
         if (!rc) return count;
         if (rc<0 || pc_now()-t>=35) return 0;
         pc_ms(1);

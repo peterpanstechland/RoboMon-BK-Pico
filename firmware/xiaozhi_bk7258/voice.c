@@ -15,6 +15,7 @@ extern uint32_t bk_misc_get_ap_reset_reason(void);
 #include "pc_mic.h"
 #include "pc_speaker.h"
 #include "pc_voice_gain.h"
+#include "playback_gain.h"
 #include <components/netif.h>
 #include <components/webclient.h>
 #include <driver/trng.h>
@@ -118,7 +119,7 @@ static void call_stop(void);
 #endif
 
 #ifdef XZ_TEST
-static unsigned waiting_at,ui_level;
+static unsigned waiting_at,ui_level,ui_volume=12;
 static char test_caption[384];
 static void ui_text(const char *s){snprintf(test_caption,sizeof test_caption,"%s",s);}
 #else
@@ -348,7 +349,8 @@ static int tick(void)
         /* Prefill ticks keep the mic ring moving, but they must not age the
          * barge gate: that grace belongs to the start of real audio.
          * Playback is fed from the main loop, not from this mic tick. */
-        if (primed && interrupt_voice(&gate,capture_local(),level,threshold)) {
+        if (primed && interrupt_reply(&gate,speech && capture_local(),level,threshold,
+                                      ui_volume,capture_reference_level())) {
             if (listen_now()) return -1;
             for (unsigned i=valid;i;i--) if (encode(history[(cursor+PRE-i)%PRE])) return -1;
         }
@@ -671,16 +673,29 @@ static void offline(void)
     pc_log("OFFLINE");
 }
 #ifndef XZ_TEST
-/* Offline only. Same fixed-length dual recording and G2 playback as SPK 1.3. */
+/* Local only. Buffered dual recording and independent speaker tests. */
 static void local_ready(void) { ui_mode = UI_REC; }
 
-static int local_play(int16_t *clip, unsigned n, unsigned route)
+static int local_play(int16_t *clip, unsigned n, unsigned route, bool tone)
 {
-    pc_spk_stats stats;
+    pc_spk_stats stats={0};
     unsigned vol = ui_volume;
-    for (unsigned i = 0; i < n; ++i)
-        clip[i] = (int16_t)((int)clip[i] * (int)vol / 25);
-    return pc_spk_play(clip, n, route, 4, &ui_cancel, &stats);
+    if (!tone) {
+        PlayGain local={0};
+        play_block(&local,PLAY_CLIP,vol,clip,clip,n);
+    }
+    unsigned peak=0;
+    for (unsigned i=0;i<n;++i) {
+        int x=tone?play_tone(clip[i],vol):clip[i];
+        clip[i]=(int16_t)(x*(int)vol/25);
+        if (play_abs(clip[i])>peak) peak=play_abs(clip[i]);
+    }
+    int rc=pc_spk_play(clip,n,route,4,&ui_cancel,&stats);
+    char line[96];
+    snprintf(line,sizeof line,"OUT %s %u %u %u %u %u",tone?"TONE":"CLIP",
+             (unsigned)ui_channel,vol,peak,stats.underrun,(unsigned)rc);
+    pc_log(line);
+    return rc;
 }
 
 static int acoustic_test(int meters_only)
@@ -702,7 +717,7 @@ static int acoustic_test(int meters_only)
         ui_channel = i + 1;
         ui_mode = UI_PLAY;
         speech_shape(clip, meters + i, ui_profile);
-        rc = local_play(clip, SAMPLES, PC_BOTH);
+        rc = local_play(clip, SAMPLES, PC_BOTH, false);
     }
     pc_mic_clear(clips, 2 * SAMPLES * sizeof *clips);
     pc_frame_free(clips);
@@ -717,15 +732,15 @@ static int speaker_test(void)
     int rc = 0;
     ui_cancel = false;
     ui_mode = UI_TONE;
-    for (unsigned route = PC_LEFT; !rc && route <= PC_RIGHT; ++route) {
+    for (unsigned route = PC_LEFT; !rc && route <= PC_BOTH; ++route) {
         ui_channel = route;
         for (unsigned i = 0; i < 3840; ++i)
             clip[i] = (int16_t)edge_scale(burst_pcm(i)*3, i, 3840);
-        rc = local_play(clip, 3840, route);
+        rc = local_play(clip, 3840, route, true);
         pc_ms(90);
     }
     ui_channel = 0;
-    BK_LOGI("XZ","PC2 LR RC %d\r\n",rc);
+    BK_LOGI("XZ","PC2 LR BOTH RC %d\r\n",rc);
     return rc == 14 ? 0 : rc;
 }
 #define XZ_OTA_DEFAULT "https://api.tenclass.net/xiaozhi/ota/"
@@ -1156,7 +1171,7 @@ static void worker(void *arg)
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 10");
+    pc_log("XZ / TURN 12");
     voice_health();
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();

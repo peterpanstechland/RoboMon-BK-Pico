@@ -2,7 +2,11 @@
 
 [中文使用指南](../../wiki/xiaozhi.md) · [English guide](../../wiki/en/xiaozhi.md) · [Build](../../wiki/en/build.md) · [Board pinout](../../hardware/Pinout.csv)
 
-使用 A9.5 EVT R1 的两颗模拟麦克风和原厂 PicoCalc V2.0 的左右喇叭。J9 功放关闭。与 `board` 和 `speaker` 两个独立示例分开构建。离线按 F3 检查左右声道、F2 回听两个通道。F4 设置，F9 配网，服务就绪后 F1 对话。
+使用 A9.5 EVT R1 的两颗模拟麦克风和原厂 PicoCalc V2.0 的左右喇叭。J9 功放关闭。与 `board` 和 `speaker` 两个独立示例分开构建。离线按 F3 依次检查左、右和双侧同响，F2 回听两个麦克风通道。F4 设置，F9 配网，服务就绪后 F1 对话。
+
+## TURN 12 · 播放响度与回声保护
+
+先把模拟滚轮调低。V / B 在 0–12 档保持原有音量曲线，13–25 档为较轻的语音和蓝牙音频增加增益。F2 的回听增强独立于麦克风采集。增强档位的标准和严格打断模式只在播报停顿时判断插话，灵敏档支持边播边打断。[播放处理](playback_gain.h) · [主机测试](test_playback.c) · [调节与实测方法](../../wiki/xiaozhi.md#调整播放响度) · [English](../../wiki/en/xiaozhi.md#adjust-playback-level)
 
 ## PC2.1 · F4 学习唤醒词
 

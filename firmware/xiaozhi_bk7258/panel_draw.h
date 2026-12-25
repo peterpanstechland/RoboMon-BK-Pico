@@ -20,7 +20,7 @@ static const char *const panel_titles[UI_COUNT]={
 static const char *const panel_hints[UI_COUNT]={
     "正在初始化音频","F2 双麦回听  F3 试音","正在连接网络","正在登记小智服务",
     "正在建立语音会话","F2 回听  F3 试音  F9 配网","说完后停顿片刻","等待小智回复",
-    "可以直接说话打断","请说话，3 秒后自动回放","内置左右喇叭","先左后右",
+    "可以直接说话打断","请说话，3 秒后自动回放","内置左右喇叭","左、右、左右同响",
     "正在读取麦克风电平","按 F9 检查网络"};
 #define RGB16(r,g,b) ((((r)&248)<<8)|(((g)&252)<<3)|((b)>>3))
 enum { INK=RGB16(5,12,18), WHITE=RGB16(235,247,243), GRAY=RGB16(148,178,183),
@@ -250,7 +250,7 @@ static void draw_panel(uint16_t *pixels,const PanelView *v)
     if (m==UI_PLAY || m==UI_TONE || m==UI_LISTEN) {
         char line[48];
         if (m==UI_PLAY) snprintf(line,sizeof line,"CH%u   RMS %u / %u",panel_ch,panel_l,panel_r);
-        else if (m==UI_TONE) snprintf(line,sizeof line,"%s",panel_ch==1?"左声道":"右声道");
+        else if (m==UI_TONE) snprintf(line,sizeof line,"%s",panel_ch==1?"左声道":panel_ch==2?"右声道":"左右同响");
         else snprintf(line,sizeof line,"MIC 1  %u    MIC 2  %u",panel_l,panel_r);
         if (m == UI_LISTEN && panel_retry) {
             phrase(160,222,16,ORANGE,"没收到识别结果，请再说一次");

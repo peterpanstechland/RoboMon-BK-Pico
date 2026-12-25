@@ -1,0 +1,158 @@
+/* Synthetic inputs only. Compare pre/post digital RMS, not acoustic SPL. */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "playback_gain.h"
+#include "pc_pwm_duty.h"
+#include "audio_meter.h"
+
+/* Exercise the actual streaming adapter with a full PWM queue on the
+ * first attempt. One retry must not apply gain or consume input twice. */
+#include "board.h"
+#include "pc_speaker.h"
+static unsigned now_ms, playback_volume, attempts, pushed, pwm_open;
+static int16_t first_push[128];
+static unsigned push_count;
+uint32_t pc_now(void) { return now_ms; }
+void pc_ms(unsigned ms) { now_ms+=ms; }
+unsigned xz_audio_volume(void) { return playback_volume; }
+int pc_spk_open(void) { assert(!pwm_open); pwm_open=1; return 0; }
+void pc_spk_close(void) { assert(pwm_open); pwm_open=0; }
+int pc_spk_push(const int16_t *p,unsigned n,unsigned volume)
+{
+    assert(pwm_open && n && n<=128 && volume==playback_volume);
+    if (!(attempts++%2)) {
+        memcpy(first_push,p,n*sizeof *p);
+        push_count=n;
+        return 1;
+    }
+    assert(n==push_count && !memcmp(first_push,p,n*sizeof *p));
+    pushed+=n;
+    return 0;
+}
+static void phone_test(void)
+{
+    const unsigned rates[]={16000,32000,44100,48000};
+    int16_t src[256];
+    for (unsigned i=0;i<256;i++) src[i]=4096;
+    for (unsigned i=0;i<sizeof rates/sizeof rates[0];i++) {
+        for (unsigned run=0;run<2;run++) {
+            playback_volume=run?12:25;
+            assert(!rm_stream_start(rates[i]));
+            assert(!rm_peak());
+            pushed=attempts=0;
+            for (unsigned pos=0;pos<rates[i];pos+=128) {
+                unsigned n=rates[i]-pos;
+                if (n>128) n=128;
+                assert(rm_stream_push(src,n,2)==n);
+            }
+            assert(pushed==16000 && !(attempts%2));
+            assert(rm_peak()==(run?4096u:12288u));
+            rm_stream_stop();
+            assert(!pwm_open && !rm_peak());
+        }
+    }
+    puts("PASS A2DP output at four rates, volume bypass, gain, retry and restart");
+}
+
+static unsigned rms(const int16_t *p,unsigned n)
+{
+    uint64_t energy=0;
+    for (unsigned i=0;i<n;i++) energy+=(uint64_t)(p[i]*p[i]);
+    return root_u64(energy/n);
+}
+
+static void stream_test(enum PlaySource path,unsigned n)
+{
+    int16_t src[320],wet[320],inplace[320];
+    PlayGain a={0},b={0};
+    for (unsigned i=0;i<n;i++) src[i]=reference16[i%16]/2;
+    for (unsigned block=0;block<100;block++) {
+        memcpy(inplace,src,n*sizeof *src);
+        play_block(&a,path,25,src,wet,n);
+        play_block(&b,path,25,inplace,inplace,n);
+        assert(!memcmp(wet,inplace,n*sizeof *wet));
+        assert(a.peak==b.peak && a.gain==b.gain);
+    }
+    unsigned before=rms(src,n),after=rms(wet,n);
+    assert(after>before*3/2);
+    printf("PASS path %d, %u samples, PCM RMS %u -> %u\n",path,n,before,after);
+    /* Sudden full-scale transient, then quiet audio and digital silence. */
+    for (unsigned i=0;i<n;i++) src[i]=(i%2)?32767:-32768;
+    play_block(&a,path,25,src,wet,n);
+    for (unsigned i=0;i<n;i++) {
+        assert(play_abs(wet[i])<=PLAY_MAX);
+        assert((src[i]<0)==(wet[i]<0));
+    }
+    if (path!=PLAY_CLIP) assert(a.gain<2*PLAY_UNITY);
+    for (unsigned i=0;i<n;i++) src[i]=reference16[i%16]/2;
+    play_block(&a,path,12,src,wet,n);
+    assert(!memcmp(src,wet,n*sizeof *src));
+    memset(src,0,sizeof src);
+    play_block(&a,path,25,src,wet,n);
+    for (unsigned i=0;i<n;i++) assert(!wet[i]);
+    a=(PlayGain){0};
+    for (unsigned i=0;i<n;i++) src[i]=(i%2)?28:-28;
+    play_block(&a,path,25,src,wet,n);
+    assert(!memcmp(src,wet,n*sizeof *src));
+}
+
+int main(void)
+{
+    for (int x=-32768;x<=32767;x++) {
+        assert(play_shape((int16_t)x,256)==x);
+        assert(pc_live_compare((int16_t)x,0)==SPK_CENTER);
+        for (unsigned gain=257;gain<=1024;gain+=13) {
+            int y=play_shape((int16_t)x,gain);
+            assert(play_abs(y)<=PLAY_MAX && (x<0)==(y<0));
+            if (play_abs(x)<=PLAY_MAX) assert(play_abs(y)>=play_abs(x));
+            assert(pc_live_compare((int16_t)y,25)>=SPK_MIN);
+            assert(pc_live_compare((int16_t)y,25)<=SPK_PERIOD-SPK_MIN);
+        }
+    }
+    for (unsigned path=PLAY_REPLY;path<=PLAY_CLIP;path++) {
+        for (unsigned peak=0;peak<=32768;peak+=61) {
+            unsigned last=PLAY_UNITY;
+            for (unsigned v=0;v<=25;v++) {
+                unsigned g=play_target(peak,v,(enum PlaySource)path);
+                assert(g>=last && g<=1024);
+                if (v<=12) assert(g==PLAY_UNITY);
+                last=g;
+            }
+        }
+    }
+    for (unsigned begin=SPK_MIN;begin<=SPK_PERIOD-SPK_MIN;begin++) {
+        for (unsigned cut=0;cut<2;cut++) {
+            PcStreamTail tail={0};
+            unsigned last=begin;
+            for (unsigned i=0;i<SPK_GAP+SPK_FADE;i++) {
+                unsigned d=pc_idle_duty(&tail,last,cut && !i,0);
+                if (i<SPK_GAP && !cut) assert(d==begin);
+                if (last>SPK_CENTER) assert(d>=SPK_CENTER && d<=last);
+                else assert(d>=last && d<=SPK_CENTER);
+                assert(play_abs((int)d-(int)last)<=8);
+                last=d;
+            }
+            assert(last==SPK_CENTER);
+            assert(pc_idle_duty(&tail,begin,0,1)==begin);
+        }
+    }
+    puts("PASS cut, underrun, jitter hold and shutdown parking for all PWM duties");
+    int16_t old[3840],tone[3840];
+    for (unsigned i=0;i<3840;i++) {
+        old[i]=(int16_t)edge_scale(burst_pcm(i)*3,i,3840);
+        assert(play_tone(old[i],12)==old[i]);
+        tone[i]=play_tone(old[i],25);
+        assert(play_abs(tone[i])<=PLAY_MAX);
+    }
+    assert(tone[164]==PLAY_MAX && tone[172]==-PLAY_MAX);
+    assert(!tone[0] && !tone[3839]);
+    printf("PASS reference RMS %u -> %u, peak %d\n",rms(old,3840),rms(tone,3840),tone[164]);
+    phone_test();
+    stream_test(PLAY_REPLY,320);
+    stream_test(PLAY_PHONE,46);
+    stream_test(PLAY_PHONE,43);
+    stream_test(PLAY_CLIP,320);
+    puts("PASS gain, signed range, headroom, mute, bypass, transients and in-place conversion");
+    return 0;
+}

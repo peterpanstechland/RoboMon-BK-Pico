@@ -17,6 +17,7 @@ void render_end(void);
 unsigned mic_level(unsigned ch);
 /* 1 when this frame is the user, not speaker leakage. Call after capture_tick. */
 int capture_local(void);
+unsigned capture_reference_level(void);
 /* Last frame captured by capture_tick: mono mix of the two mics, before AEC. */
 const int16_t *capture_mono(void);
 int render_tick(const int16_t *src);

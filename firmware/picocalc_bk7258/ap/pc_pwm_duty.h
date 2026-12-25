@@ -37,3 +37,24 @@ static inline uint16_t pc_live_compare(int16_t sample, unsigned volume)
     int v = x * (int)volume * SPK_CENTER;
     return SPK_CENTER - (v + (v < 0 ? -409600 : 409600)) / 819200;
 }
+
+/* The streaming IRQ alone updates this state. Hold over sub-millisecond
+ * scheduling jitter. On a cut, or after 2 ms without new samples, ease back
+ * to zero PCM in 4 ms. The shutdown bias ramp has its own final parking duty. */
+typedef struct { unsigned idle, origin; } PcStreamTail;
+enum { SPK_GAP=32, SPK_FADE=64 };
+static inline unsigned pc_idle_duty(PcStreamTail *tail, unsigned last,
+                                    unsigned cut, unsigned parking)
+{
+    if (parking) return last;
+    if (cut || !tail->idle) {
+        tail->origin=last;
+        tail->idle=cut?SPK_GAP:0;
+    }
+    if (tail->idle<SPK_GAP+SPK_FADE) ++tail->idle;
+    if (tail->idle<=SPK_GAP) return last;
+    unsigned k=tail->idle-SPK_GAP;
+    /* Smoothstep in Q18. All intermediates fit a signed 32-bit value. */
+    unsigned w=k*k*(3*SPK_FADE-2*k);
+    return (tail->origin*(262144u-w)+SPK_CENTER*w+131072u)>>18;
+}
