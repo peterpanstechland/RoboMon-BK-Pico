@@ -19,11 +19,24 @@ The previews use example counters. PC2.1 uses an [extended USB-only build](build
 3. Start with the wheel and phone volume low. Select the device for media output. V/B changes digital volume. The display shows input rate, decoded frames and drops. F5 or Esc disconnects and waits for the decoder to release PWM. If Wi-Fi was up it will attempt to reconnect. Wait for 小智就绪, then press F1 to start a new conversation.
 4. [Classic Bluetooth A2DP](../../firmware/picocalc_bk7258/ap/speaker.c) accepts SBC. The [resampler](../../firmware/xiaozhi_bk7258/bt_pcm.h) handles 16, 32, 44.1 and 48 kHz, mixes stereo, filters higher rates and feeds both speakers the same 16 kHz signal. This mode has no headset microphone. The standalone diagnostics still route Bluetooth to J9.
 
-The [command matcher](../../firmware/xiaozhi_bk7258/speaker_request.h) accepts complete Chinese requests such as “切换到蓝牙音箱模式” or “打开蓝牙音响”. It ignores assistant replies and questions such as “怎么进入蓝牙音箱”. Voice entry requires an online recognition result. The speaker pauses Wi-Fi and closes both microphones, so use F5 or Esc to return. No voice command is active in speaker mode.
+The [command matcher](../../firmware/xiaozhi_bk7258/speaker_request.h) accepts complete Chinese requests such as “切换到蓝牙音箱模式” or “打开蓝牙音响”. It ignores assistant replies and questions such as “怎么进入蓝牙音箱”. Voice entry requires an online recognition result. Speaker mode pauses Wi-Fi. Both microphones stay off by default until you enroll a phrase.
 
 The [BK7258](https://www.bekencorp.com/en/goods/detail/cid/60.html) supports 2.4 GHz single-band Wi-Fi 6 (802.11b/g/n/ax). The CP enables WIFI6 and WIFI6_CODE_STACK. A 5 GHz-only network will not appear. After receiving an IP the application queries SDK support mode. A value of 2 indicates HE support. It does not measure throughput or per-packet modulation.
 
 The standalone serial command **ap_cmd xz bt** reports status. Replace bt with bton to enter or btoff to exit. MODE 0 is idle, 1 is waiting, 2 is connected, 3 has an active decoder and 4 indicates an initialization error. FRAMES counts decoded SBC frames accepted by the output. DROPS includes queue, parser and output failures. The sample played phone audio with a rising frame count. F2 replayed both channels clearly after exit. F5 reopened speaker mode.
+
+### Offline voice return
+
+1. Open the speaker page with **F5**. No phone is required for enrollment. If connected, pause playback first.
+2. Press **F6** once. Wait for 请说 and say **“返回小智”**. Stop, wait for **2/2**, then repeat at a similar pace and distance. Each prompt allows about 10 seconds. If enrollment fails, press F6 to retry.
+3. When 本地监听 appears, say the phrase on its own and pause. A match closes the microphones and exits Bluetooth. If Wi-Fi was active, wait for 小智就绪 and press F1 to begin a conversation. Returning does not send the next utterance automatically.
+4. The templates survive reboot. Use **F6** to retrain, or press **F7**, wait for the prompt and press **F7** again within four seconds to delete them. F5 or Esc always exits, including during training.
+
+The [local matcher](../../firmware/xiaozhi_bk7258/wake_match.h) compares pronunciation and rhythm with two examples. It cannot verify the words or the speaker's identity. Similar sounds and replayed speech may trigger it. If you miss a match, lower the volume or pause playback.
+
+The display indicates microphone use during enrollment and on the speaker page after enrollment. No microphone audio goes to the phone or cloud in this mode. One 772-byte record holds features, durations, version and checksum. Keep full flash backups private. Remove the templates before transferring the board. Logical deletion does not guarantee physical erasure of old flash pages.
+
+`ap_cmd xz bt` prints `WAKE STAT` with threshold, page, microphone state, frames in this speaker session and matches since boot. Zero threshold means there is no valid template. Match and miss logs show duration in frames, two distances and the threshold. Lower distances indicate a closer match. Serial commands cannot enroll or erase a phrase.
 
 ## Start offline
 

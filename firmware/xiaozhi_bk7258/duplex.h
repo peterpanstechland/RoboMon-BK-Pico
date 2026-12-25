@@ -5,6 +5,7 @@ int duplex_init(void);
 int duplex_begin(void);
 int duplex_active(void);
 void duplex_end(void);
+void local_mic_end(void);
 void mute_now(void);
 int capture_tick(int16_t *dst,unsigned *level);
 int render_begin(void);

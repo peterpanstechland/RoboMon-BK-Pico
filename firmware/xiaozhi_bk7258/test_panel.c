@@ -35,6 +35,12 @@ int main(void)
     panel_frames=12000;
     panel_peak=18000;
     snapshot("playing");
+    wake_page=WK_LISTEN;
+    snapshot("wake-listen");
+    panel_bt=2;
+    wake_page=WK_SAY2;
+    snapshot("wake-learn");
+    wake_page=WK_OFF;
     panel_bt=5;
     snapshot("leaving");
     panel_bt=0;

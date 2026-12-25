@@ -75,10 +75,10 @@ void mute_now(void)
     memset(ref, 0, sizeof ref);
 }
 
-void duplex_end(void)
+static void capture_end(int close_pwm)
 {
     if (active) pc_mic_close();
-    pc_spk_close();
+    if (close_pwm) pc_spk_close();
     if (active) bk_pm_module_vote_cpu_freq(PM_DEV_ID_AUDIO, PM_CPU_FRQ_DEFAULT);
     active = 0;
     pc_mic_clear(mic, sizeof mic);
@@ -87,6 +87,10 @@ void duplex_end(void)
     pc_mic_clear(raw_mono, sizeof raw_mono);
     levels[0] = levels[1] = 0;
 }
+
+void duplex_end(void) { capture_end(1); }
+/* The A2DP consumer still owns PWM during enrollment and detection. */
+void local_mic_end(void) { capture_end(0); }
 
 int duplex_active(void) { return active; }
 

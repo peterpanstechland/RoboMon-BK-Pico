@@ -6,7 +6,11 @@
 
 ## PC2.1 · F5 蓝牙音箱
 
-带 --bt 构建的扩展版在小智聆听时说“进入蓝牙音箱”或按 F5 即可切换。手机选择 RoboMon Audio，按 F5 或 Esc 返回小智。音箱模式暂停小智、关闭话筒，退出后恢复先前的网络连接。与经典蓝牙音箱自检使用不同输出，PC2.1 走 PicoCalc 的 P22/P23。
+带 --bt 构建的扩展版在小智聆听时说“进入蓝牙音箱”或按 F5 即可切换。手机选择 RoboMon Audio。音箱模式暂停小智和 Wi-Fi，退出后尝试恢复先前的网络连接。与经典蓝牙音箱自检使用不同输出，PC2.1 走 PicoCalc 的 P22/P23。
+
+在音箱页暂停手机播放，按 **F6**，看「请说」提示分别说两次“返回小智”。学好后，音箱页显示「本地监听」时说这句即可返回待机。按 **F5 / Esc** 随时退出。按 **F7** 后再按一次确认清除。未学习时默认关麦。[操作与隐私说明](../../wiki/xiaozhi.md#离线口令返回小智)。
+
+[特征提取与匹配](wake_match.h)使用 16 kHz 双麦回声消除后的 20 ms 帧，把每次口令压缩成 32 × 12 个有符号字节，用带宽受限的动态时间规整比较两份样本。[学习和监听](wake_mode.h)只给 EasyFlash 写一条 772 字节的记录，包括两份特征、时长、版本和校验值。原始语音只在内存中短暂处理。[测试](test_wake.c)使用模拟特征验证匹配与存储，不含个人声音数据。
 
 **仅 USB 更新**。请先阅读[扩展分区和回退说明](../../wiki/build.md)。默认构建是原布局 PC2，不带蓝牙音箱。PC2.1 调用方式如下。
 
@@ -14,7 +18,7 @@
 python -X utf8 firmware/xiaozhi_bk7258/build.py ../bk_avdk_smp C:/bk/arm/bin C:/bk/work-xzbt --bt
 ~~~
 
-PC2.1 is an explicit USB-only build with an extended AP. Read the [partition and rollback notes](../../wiki/en/build.md) before installing. Say “进入蓝牙音箱” while listening online or press F5 to open a two-minute A2DP pairing window. F5 or Esc returns to XiaoZhi with the microphones off. BLE GATT control and headset calls are outside this application.
+PC2.1 is an explicit USB-only build with an extended AP. Read the [partition and rollback notes](../../wiki/en/build.md) before installing. Say “进入蓝牙音箱” while listening online or press F5 to open a two-minute A2DP pairing window. Pause playback and use F6 to [teach the offline return phrase](../../wiki/en/xiaozhi.md#offline-voice-return) twice. F5 or Esc always exits. F7 twice removes the local templates. BLE GATT control and headset calls are outside this application.
 
 ## Driver and application boundaries
 

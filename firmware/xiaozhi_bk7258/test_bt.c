@@ -35,6 +35,13 @@ static unsigned rm_speaker_state(void) { return state; }
 #define xz_portal_running() 0
 #define pc_log(str) ((void)0)
 #define pc_now() ticks
+static bool match, monitoring;
+static void wake_enter(void) { monitoring=true; }
+static void wake_close(void) { monitoring=false; }
+static bool wake_poll(unsigned s) { return s && monitoring && match; }
+#define wake_learn(s) ((void)(s))
+#define wake_forget() ((void)0)
+#define wake_report() ((void)0)
 #include "bt_mode.h"
 
 static void conversion(unsigned rate)
@@ -96,6 +103,16 @@ int main(void)
         bt_poll();
         assert(!ui_bt && scan_request==3);
     }
-    puts("PASS A2DP handoff: listening, waiting and speaking");
+    network.state=NW_UP;
+    scan_request=0;
+    assert(bt_command("btkey") && monitoring);
+    state=3;
+    match=true;
+    bt_poll();
+    assert(!monitoring && ui_bt==5 && scan_request==0);
+    state=0;
+    bt_poll();
+    assert(!ui_bt && scan_request==3);
+    puts("PASS A2DP handoff: listening, waiting, speaking and local voice return");
     puts("PASS A2DP: rate conversion, voice exclusion, disconnect, pairing timeout and rejoin");
 }

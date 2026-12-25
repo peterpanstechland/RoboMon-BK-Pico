@@ -1,0 +1,160 @@
+/* Exercise local-only enrollment, storage, endpointing and matching.
+ * No hardware, recorded speech, cloud traffic or audio output. */
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "wake_match.h"
+
+static unsigned ticks, frame_count=1, panel_bad, opened, saved_size, fail_write;
+static uint8_t storage[sizeof(WakeRecord)];
+static int bk_set_env_enhance(const char *key, const void *p, unsigned size)
+{
+    assert(!strcmp(key,"xz_return_v1") && size==sizeof storage);
+    if (fail_write) return 1;
+    memcpy(storage,p,size);
+    saved_size=size;
+    return 0;
+}
+static int bk_get_env_enhance(const char *key, void *p, unsigned size)
+{
+    assert(!strcmp(key,"xz_return_v1") && size>=saved_size);
+    memcpy(p,storage,saved_size);
+    return (int)saved_size;
+}
+static int ef_del_env(const char *key)
+{
+    assert(!strcmp(key,"xz_return_v1"));
+    saved_size=0;
+    return 0;
+}
+#define EF_NO_ERR 0
+#define bk_save_env() 0
+#define pc_now() ticks
+#define panel_age() 0
+#define psram_malloc malloc
+#define scrub(p,n) memset(p,0,n)
+#define pc_log(s) ((void)(s))
+static void local_mic_end(void) { assert(opened); opened=0; }
+static int duplex_begin(void) { assert(!opened); opened=1; return 0; }
+static int capture_tick(int16_t *p,unsigned *level)
+{
+    assert(opened);
+    memset(p,0,WK_N*sizeof *p);
+    *level=0;
+    return 0;
+}
+#define capture_local() 0
+#include "wake_mode.h"
+
+/* Stand-in cepstral trajectories, with different durations and ordering. */
+static void pattern(WakeSpan *s,unsigned frames,bool reverse)
+{
+    memset(s,0,sizeof *s);
+    s->count=s->voiced=frames;
+    for (unsigned i=0;i<frames;i++) {
+        unsigned u=reverse?frames-1-i:i;
+        s->features[i][u*6/frames]=8;
+        s->features[i][7+u*4/frames]=-4;
+    }
+}
+
+int main(void)
+{
+    wake_load();
+    wake_enter();
+    assert(!wake_threshold && !wake_poll(1) && !opened);
+    wake_learn(3);
+    assert(!opened && wake_page==WK_PAUSE);
+    wake_learn(1);
+    assert(opened && wake_page==WK_PREP1);
+    ticks+=1200;
+    assert(!wake_poll(1) && wake_page==WK_SAY1);
+    int16_t silence[WK_N]={0};
+    WakeSpan span={0};
+    for (unsigned i=0;i<200;i++)
+        assert(!wake_feed(&span,&wk->tables,silence,false,&wk->candidate));
+    /* Even if the VAD gets stuck high, an unbroken sound cannot trigger
+     * repeatedly. It must end before the next attempt. */
+    for (unsigned i=0;i<WK_MAX;i++)
+        assert(!wake_feed(&span,&wk->tables,silence,true,&wk->candidate));
+    assert(wake_feed(&span,&wk->tables,silence,true,&wk->candidate)==-1);
+    assert(span.blocked);
+    for (unsigned i=0;i<WK_END;i++)
+        assert(!wake_feed(&span,&wk->tables,silence,false,&wk->candidate));
+    assert(!span.blocked);
+    pattern(&span,WK_MIN-1,false);
+    assert(!wake_compress(&span,&wk->candidate));
+    assert(!wake_length(25,60) && wake_length(50,48));
+    assert(!wake_accept(0,0,0) && !wake_accept(100,400,250));
+    pattern(&span,43,false);
+    for (unsigned i=1;i<WK_END;i++)
+        assert(!wake_feed(&span,&wk->tables,silence,false,&wk->candidate));
+    assert(wake_feed(&span,&wk->tables,silence,false,&wk->candidate)==1);
+    assert(!wake_candidate(WK_SAY1) && !saved_size && wake_page==WK_PREP2);
+    ticks+=1200;
+    assert(!wake_poll(2) && wake_page==WK_SAY2);
+    pattern(&span,50,false);
+    assert(wake_compress(&span,&wk->candidate));
+    assert(!wake_candidate(WK_SAY2) && saved_size && wake_page==WK_SAVED);
+    unsigned limit=wake_threshold;
+    assert(limit>0);
+    wake_close();
+    assert(!opened);
+    memset(&wake_saved,0,sizeof wake_saved);
+    wake_threshold=0;
+    wake_load();
+    assert(wake_threshold==limit);
+    wake_enter();
+    ticks+=400;
+    assert(!wake_poll(3) && opened && wake_page==WK_LISTEN);
+    pattern(&span,50,true);
+    assert(wake_compress(&span,&wk->candidate));
+    assert(!wake_candidate(WK_LISTEN));
+    pattern(&wk->span,55,false);
+    ticks+=500;
+    for (unsigned i=1;i<WK_END;i++) assert(!wake_poll(2));
+    assert(wake_poll(2) && wake_hits==1);
+    wake_close();
+    wake_learn(2);
+    assert(!wake_poll(3) && !opened && wake_page==WK_PAUSE);
+    wake_learn(2);
+    ticks+=1200;
+    assert(!wake_poll(2));
+    ticks+=10100;
+    assert(!wake_poll(2) && !opened && wake_page==WK_RETRY);
+    wake_learn(2);
+    panel_bad=3;
+    assert(!wake_poll(2) && !opened && wake_page==WK_FAULT);
+    panel_bad=0;
+    wake_learn(2);
+    wk->draft=wake_saved;
+    pattern(&span,45,true);
+    assert(wake_compress(&span,&wk->draft.sample[1]));
+    wake_store();
+    assert(!opened && wake_page==WK_RETRY && wake_threshold==limit);
+    fail_write=1;
+    wake_learn(2);
+    wk->draft=wake_saved;
+    wake_store();
+    assert(wake_page==WK_STORE_ERROR && !opened && wake_threshold==limit);
+    saved_size--;
+    wake_load();
+    assert(!wake_threshold);
+    saved_size++;
+    storage[25]^=1;
+    wake_load();
+    assert(!wake_threshold);
+    storage[25]^=1;
+    wake_load();
+    wake_forget();
+    wake_forget();
+    assert(wake_threshold==limit && !opened && wake_page==WK_CONFIRM);
+    ticks+=500;
+    wake_forget();
+    wake_load();
+    assert(!wake_threshold && !saved_size && wake_page==WK_ERASED);
+    free(wk);
+    printf("PASS local return: two examples, DTW, reject, timeout, reload, corruption, erase (%u bytes)\n",
+           (unsigned)sizeof storage);
+    return 0;
+}

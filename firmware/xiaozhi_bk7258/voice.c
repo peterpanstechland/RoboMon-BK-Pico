@@ -909,6 +909,7 @@ static void cli_xz(char *out,int size,int argc,char **argv)
         (argc>2 && strlen(argv[2])>=sizeof c.param) || (argc>3 && strlen(argv[3])>=sizeof c.key)) return;
     /* Credential entry belongs to the LCD and the protected phone page. */
     if (!strcmp(argv[1],"wifi") || !strcmp(argv[1],"forget")) return;
+    if (!strcmp(argv[1],"btlearn") || !strcmp(argv[1],"btclear")) return;
     strcpy(c.op,argv[1]);
     if (argc>2) strcpy(c.param,argv[2]);
     if (argc>3) strcpy(c.key,argv[3]);
@@ -944,6 +945,7 @@ static int pipeline_check(void)
 }
 
 #ifdef XZ_BT
+#include "wake_mode.h"
 #include "bt_mode.h"
 #endif
 /* Synthetic zero input only. No ADC, speaker, recording or transmit. */
@@ -1075,12 +1077,13 @@ static void worker(void *arg)
     rm_radio_init();
 #ifdef XZ_BT
     rm_speaker_init();
+    wake_load();
     pc_log("PC2.1 / F5 BLUETOOTH / USB UPDATE");
 #endif
     load_settings();
     ui_start();
     pc_log("BK Pico / xz ready / PC2");
-    pc_log("XZ / TURN 6");
+    pc_log("XZ / TURN 7");
     pc_log("PICO PWM / DUAL MIC / F9 WIFI / F4 SET");
     load_identity();
     network_init();

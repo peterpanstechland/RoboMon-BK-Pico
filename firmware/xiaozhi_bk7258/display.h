@@ -150,6 +150,8 @@ static void ui_press(unsigned key)
 #ifdef XZ_BT
     if (ui_bt) {
         if (key==K_ESC || key==F5_KEY) ui_command("btoff");
+        if (key==F6_KEY) ui_command("btlearn");
+        if (key==F7_KEY) ui_command("btclear");
         if (key=='b' || key=='B') ui_command("up");
         if (key=='v' || key=='V') ui_command("down");
         return;
