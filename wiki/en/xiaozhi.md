@@ -56,16 +56,18 @@ F4 controls volume, local voice enhancement (default 2 of 3), interruption sensi
 
 ### Adjust playback level
 
-TURN 12 keeps the **V / B** range of 0–25. Zero mutes playback. Steps 1–12 preserve the old curve. Steps 13–25 progressively lift quieter signals. Start with the analog wheel low, especially if the board already has 25 saved. Phone media volume also affects F5.
+TURN 13 keeps the **V / B** range of 0–25. Zero mutes playback. Steps 1–12 preserve the old curve. Steps 13–25 progressively lift quieter signals. Start with the analog wheel low, especially if the board already has 25 saved. Phone media volume also affects F5.
 
 | Source | Processing at 25 |
 | --- | --- |
-| XiaoZhi replies | Up to 4× for quieter speech. Recent peaks reduce the gain |
+| XiaoZhi replies | Level control per 20 ms frame, up to 8× after filtering with the same peak limit |
 | F5 Bluetooth | Up to 3× after resampling, with its own gain state |
 | F2 local replay | Up to 1.75× after the selected replay profile. Microphone input gain stays unchanged |
 | F3 reference | Each sine peak rises from 24576 to 29696 with the original fades. The third burst drives both sides with the same signal |
 
 [Playback gain and limiting](../../firmware/xiaozhi_bk7258/playback_gain.h) affect output only. These are digital gain limits. Loud sources gain less. Compare the third burst with the first two. If all three are quiet, unplug headphones, check that the wheel changes the level and inspect the carrier's audio path.
+
+**Speech detail**  Steps 21–25 progressively mix in [speech enhancement](../../firmware/xiaozhi_bk7258/reply_lift.h). It reduces low-frequency excursions, emphasizes consonants and follows speech energy in 20 ms frames. The two paths are mixed in parallel. Their gains do not multiply. Step 20 and below retain TURN 12 processing. This stage does not affect Bluetooth, F2 or F3.
 
 **Echo protection**  Starting with TURN 12, at steps 13–25 the normal and strict modes check for interruptions only during pauses, using the actual PWM reference. Normal requires 160 ms of quiet output followed by 120 ms of sustained voice. Strict requires 240 ms of each. Select sensitive in F4 for simultaneous interruption, with greater risk of false triggers at high volume. F1 and Esc still cancel immediately. The Bluetooth return phrase uses separate logic.
 

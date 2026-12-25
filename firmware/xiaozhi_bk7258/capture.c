@@ -14,6 +14,7 @@
 #include "speech_level.h"
 #include "near_input.h"
 #include "playback_gain.h"
+#include "reply_lift.h"
 #include "audio_meter.h"
 static NearInput uplink;
 static unsigned worst_gap;
@@ -138,6 +139,7 @@ int duplex_begin(void)
  * count. Never retain a PCM buffer as part of diagnostics. */
 typedef struct {
     PlayGain level;
+    ReplyLift lift;
     uint64_t dry, wet;
     unsigned samples, peak;
 } ReplyOutput;
@@ -246,9 +248,12 @@ int render_tick(const int16_t *src)
     unsigned vol=volume;
     PlayGain next=reply.level;
     play_block(&next,PLAY_REPLY,vol,src,rendered,N);
+    ReplyLift next_lift=reply.lift;
+    lift_reply(&next_lift,vol,src,rendered,N);
     int rc=pc_spk_push(rendered,N,vol);
     if (rc) return rc; /* Retry with the same envelope and decoder samples. */
     reply.level=next;
+    reply.lift=next_lift;
     for (unsigned i=0;i<N;i++) {
         int a=src[i], b=rendered[i];
         reply.dry+=(uint64_t)(a*a);

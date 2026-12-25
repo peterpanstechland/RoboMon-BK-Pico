@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "playback_gain.h"
+#include "reply_lift.h"
 #include "pc_pwm_duty.h"
 #include "audio_meter.h"
 
@@ -97,8 +98,49 @@ static void stream_test(enum PlaySource path,unsigned n)
     assert(!memcmp(src,wet,n*sizeof *src));
 }
 
+/* Procedural stepped speech-like levels at fixed frequencies. No audio
+ * leaves the test. Challenge the peak tracker with sparse transients. */
+static void projection_test(void)
+{
+    PlayGain base={0};
+    ReplyLift lift={0};
+    int16_t input[320],legacy[320],boosted[320];
+    uint64_t dry=0,prior=0,present=0;
+    for (unsigned k=0;k<200;k++) {
+        int scale=k%40<10?0:k%40<24?2:1;
+        for (unsigned i=0;i<320;i++) {
+            int x=reference16[(i/5)%16]/2+reference16[(i*2)%16]/6;
+            input[i]=(int16_t)(x*scale);
+        }
+        if (k%40==14) input[120]=-27000;
+        play_block(&base,PLAY_REPLY,25,input,legacy,320);
+        memcpy(boosted,legacy,sizeof legacy);
+        lift_reply(&lift,25,input,boosted,320);
+        for (unsigned i=0;i<320;i++) {
+            assert(play_abs(boosted[i])<=PLAY_MAX);
+            if (k%40==6) assert(!boosted[i]);
+            dry+=(uint64_t)(input[i]*input[i]);
+            prior+=(uint64_t)(legacy[i]*legacy[i]);
+            present+=(uint64_t)(boosted[i]*boosted[i]);
+        }
+    }
+    printf("Reply levels %u -> %u -> %u RMS\n",root_u64(dry/64000),
+           root_u64(prior/64000),root_u64(present/64000));
+    assert(present>prior);
+    for (unsigned v=0;v<=25;v++) {
+        for (unsigned i=0;i<320;i++) input[i]=i&1?-32768:32767;
+        play_block(&base,PLAY_REPLY,v,input,legacy,320);
+        memcpy(boosted,legacy,sizeof legacy);
+        lift_reply(&lift,v,input,boosted,320);
+        if (v<=20) assert(!memcmp(boosted,legacy,sizeof legacy));
+        else for (unsigned i=0;i<320;i++) assert(play_abs(boosted[i])<=PLAY_MAX);
+    }
+    puts("PASS reply dynamics, silence, loud transients, range and bypass");
+}
+
 int main(void)
 {
+    projection_test();
     for (int x=-32768;x<=32767;x++) {
         assert(play_shape((int16_t)x,256)==x);
         assert(pc_live_compare((int16_t)x,0)==SPK_CENTER);
